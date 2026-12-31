@@ -7,9 +7,11 @@ the session gate runs again. This process holds no Upstox token and only reads R
 
 The feed follows every name he holds, so the quotes' keys would list his holdings. A stream
 opened while the portfolio is locked carries only the indices and the names followed for a
-reason other than holding them. The login and the unlock are read again at every flush, before
-anything is sent. When either has changed the stream ends, after a last `snapshot` without his
-holdings if only the unlock ended, so an expiry or a lock in another tab takes at most a flush.
+reason other than holding them. A stream needs a live login as it opens and at every flush, where
+the login and the unlock are read again before anything is sent. When either has changed the stream
+ends, after a last `snapshot` without his holdings if only the unlock ended, so an expiry or a lock
+in another tab takes at most a flush. Each snapshot says whether his book is visible, which tells an
+open page to hide what it already shows of it.
 """
 
 import logging
@@ -28,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from alphapulse.auth_api import Access, BookVisible, access_now
+from alphapulse.auth_api import LOG_IN, Access, BookVisible, access_now
 from alphapulse.feed_api import FeedOut, feed_out
 from alphapulse.live import CircuitSide, Quote, Symbol, listen
 from alphapulse.models import Instrument
@@ -63,6 +65,10 @@ QUOTES_DESCRIPTION = "Keyed by symbol, `isin:<ISIN>` or `index:<code>`."
 
 class SnapshotEvent(BaseModel):
     type: Literal["snapshot"]
+    book_visible: bool = Field(
+        description="Whether this browser may see the portfolio now. False tells a page to drop "
+        "what it shows and keeps of it."
+    )
     quotes: dict[str, QuoteOut] = Field(
         description=f"Every quote Redis holds, replacing what the client has. {QUOTES_DESCRIPTION}"
     )
@@ -85,7 +91,10 @@ LiveEvent = Annotated[SnapshotEvent | QuotesEvent | FeedEvent, Field(discriminat
 
 
 def _opened_with(request: Request, book_visible: BookVisible) -> Access:
-    return Access(logged_in=access_now(request).logged_in, book_visible=book_visible)
+    """What the stream opens with, always a live login: one may end after the session gate ran."""
+    if not access_now(request).logged_in:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, LOG_IN)
+    return Access(logged_in=True, book_visible=book_visible)
 
 
 def _nameable(request: Request, access: Access) -> frozenset[str] | None:
@@ -140,7 +149,9 @@ async def stream_live(
             quotes = _quotes_out(await listener.quotes(), nameable)
             if await run_sync(access_now, request) != opened_with:
                 return
-            yield SnapshotEvent(type="snapshot", quotes=quotes, feed=feed)
+            yield SnapshotEvent(
+                type="snapshot", book_visible=opened_with.book_visible, quotes=quotes, feed=feed
+            )
             now = anyio.current_time()
             end = now + relay.lifetime.total_seconds()
             flush_at = now + relay.flush.total_seconds()
@@ -160,6 +171,7 @@ async def stream_live(
                         open_names = await run_sync(_nameable, request, access)
                         yield SnapshotEvent(
                             type="snapshot",
+                            book_visible=False,
                             quotes=_quotes_out(await listener.quotes(), open_names),
                             feed=feed_out(await listener.status()),
                         )

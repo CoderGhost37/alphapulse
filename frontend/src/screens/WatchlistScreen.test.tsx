@@ -175,6 +175,7 @@ describe('Watchlist', () => {
     act(() =>
       FakeEventSource.latest().send({
         type: 'snapshot',
+        book_visible: true,
         quotes: { 'isin:INERELIANCE01': quote, 'isin:INEABB01': { ...quote, price: '5100.00', traded_at: '2026-11-18T15:29:58+05:30' } },
         feed: feed('live'),
       }),

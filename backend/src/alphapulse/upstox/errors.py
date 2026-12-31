@@ -40,5 +40,9 @@ class UpstoxUnavailableError(UpstoxError):
     pass
 
 
+class UpstoxUnansweredError(UpstoxUnavailableError):
+    """No whole answer came, as in a timeout, so Upstox may have refused the request with a 429."""
+
+
 class UpstoxResponseError(UpstoxError):
     pass

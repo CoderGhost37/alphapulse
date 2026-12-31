@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import Big from 'big.js'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AuthState } from '../api/auth'
 import { restartLive, type LiveQuote } from '../api/live'
 import { TODAY, type Today, type TodayBuy } from '../api/today'
 import { formatAboutInr, formatRupees } from '../lib/format'
@@ -518,6 +519,7 @@ describe('Today with calls', () => {
 
 describe('Today with live prices', () => {
   const AT = '2026-12-23T10:29:50+05:30'
+  const UNLOCKED: AuthState = { password_set: true, authenticated: true, portfolio_lock_set: true, portfolio_unlocked: true, unlocked_until: '2026-12-23T21:30:00+05:30' }
   const RELIANCE = 'isin:INE002A01018'
   const quote = (price: string, overrides: Partial<LiveQuote> = {}): LiveQuote => ({ price, previous_close: '333.00', traded_at: AT, quantity: 5, circuit: null, ...overrides })
   const reliance = (price: string, overrides: Partial<LiveQuote> = {}) => quote(price, { previous_close: '1235.00', ...overrides })
@@ -526,7 +528,7 @@ describe('Today with live prices', () => {
   /** The stream's snapshot, with the feed live on the test day and NSE open unless told otherwise. */
   function stream(quotes: Record<string, LiveQuote>, nse: 'NORMAL_OPEN' | 'PRE_OPEN_END' | 'NORMAL_CLOSE' = 'NORMAL_OPEN', health: 'live' | 'backoff' = 'live') {
     const state = feed(health, AT)
-    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes, feed: { ...state, status: { ...state.status!, nse, written_at: AT } } }))
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: true, quotes, feed: { ...state, status: { ...state.status!, nse, written_at: AT } } }))
   }
 
   async function show(answer: Today) {
@@ -736,14 +738,50 @@ describe('Today with live prices', () => {
     expect(row('RELIANCE')).toHaveTextContent('Close of 22 Dec 2026')
   })
 
-  it('forgets a live price the next snapshot leaves out, as when another tab locks the portfolio', async () => {
-    await show(today())
+  it.each([
+    ['the api then says so too', () => json({ ...UNLOCKED, portfolio_unlocked: false, unlocked_until: null })],
+    ['the login state cannot be read', () => json({ detail: 'Down.' }, 500)],
+  ])('takes his calls off the page and out of the cache when the stream says the portfolio is hidden, and %s', async (_, stateAfter) => {
+    let locked = false
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/auth/state') return locked ? stateAfter() : json(UNLOCKED)
+      if (path === '/api/today') return locked ? json({ detail: 'Unlock the portfolio to see this.' }, 423) : json(today())
+      return json({})
+    })
+    const app = renderApp('/')
+    await shown()
     stream({ [RELIANCE]: reliance('1300.50') })
     expect(row('RELIANCE')).toHaveTextContent('₹1,300.50 now')
-    stream({})
-    act(() => FakeEventSource.latest().fail())
-    await vi.waitFor(() => expect(row('RELIANCE')).toHaveTextContent('Close of 22 Dec 2026'), { timeout: 5_000 })
-    expect(row('RELIANCE')).not.toHaveTextContent('1,300.50')
+
+    // Another tab locks. No request of this page's is needed to hide it.
+    locked = true
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: false, quotes: {}, feed: feed('live', AT) }))
+
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(document.body).not.toHaveTextContent(/RELIANCE|1,300\.50|1,235|49 of 130|6,13,749/)
+    expect(screen.getByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(app.queryClient.getQueryData(TODAY)).toBeUndefined()
+  })
+
+  it('hides his calls when the final snapshot was lost and a new stream opens locked', async () => {
+    let locked = false
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/auth/state') return json(locked ? { ...UNLOCKED, portfolio_unlocked: false, unlocked_until: null } : UNLOCKED)
+      return path === '/api/today' ? json(today()) : json({})
+    })
+    renderApp('/')
+    await shown()
+    stream({ [RELIANCE]: reliance('1300.50') })
+    const before = FakeEventSource.latest()
+    locked = true
+    act(() => before.fail())
+    await vi.waitFor(() => expect(FakeEventSource.latest()).not.toBe(before), { timeout: 5_000 })
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: false, quotes: {}, feed: feed('live', AT) }))
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(screen.queryByText(/RELIANCE/)).not.toBeInTheDocument()
   })
 
   describe('as time passes', () => {

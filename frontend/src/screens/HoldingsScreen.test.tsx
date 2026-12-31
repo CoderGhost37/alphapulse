@@ -407,6 +407,7 @@ describe('Holdings', () => {
 describe('Holdings at live prices', () => {
   const SESSION = { opens_at: '2026-11-20T09:15:00+05:30', closes_at: '2026-11-20T15:30:00+05:30' }
   const AT = '2026-11-20T10:59:50+05:30'
+  let cached: () => unknown[] = () => []
 
   afterEach(() => {
     vi.useRealTimers()
@@ -416,12 +417,13 @@ describe('Holdings at live prices', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-20T11:00:00+05:30'))
     stubApi(HOLDINGS, session)
-    renderApp('/portfolio')
+    const app = renderApp('/portfolio')
     const table = await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' })
     await act(async () => {})
+    cached = () => app.queryClient.getQueryCache().findAll({ queryKey: ['holdings'] }).map((query) => query.state.data)
     const live = feed('live', AT)
     const quotes = { 'isin:INE002A01018': { price: '1300.00', previous_close: '1250.00', traded_at: AT, quantity: 1, circuit: null, ...quote } }
-    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes, feed: { ...live, status: { ...live.status!, nse, written_at: AT } } }))
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: true, quotes, feed: { ...live, status: { ...live.status!, nse, written_at: AT } } }))
     return within(within(table).getByRole('row', { name: /Reliance/ }))
   }
 
@@ -433,6 +435,20 @@ describe('Holdings at live prices', () => {
     expect(screen.getByText(/^1 holding is valued at the live price/)).toBeInTheDocument()
     await userEvent.click(row.getByRole('button', { name: /^Value of RELIANCE/ }))
     expect(within(screen.getByRole('dialog')).getByText('6 × ₹1,300.00')).toBeInTheDocument()
+  })
+
+  it('takes the quantities, costs and gains off the page and out of the cache when the stream says the portfolio is hidden', async () => {
+    const row = await show(SESSION)
+    expect(row.getByText('+₹1,794.00')).toBeInTheDocument()
+    expect(cached()).toEqual([HOLDINGS])
+
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: false, quotes: {}, feed: feed('live', AT) }))
+
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/Reliance|6,006|7,800|1,794|7,500|1,494/)
+    expect(cached().filter((data) => data !== undefined)).toEqual([])
   })
 
   it('says the market is closed when the calendar has no session, and tells no big move', async () => {

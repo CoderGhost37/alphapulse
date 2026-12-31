@@ -2,14 +2,16 @@
 
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx2 as httpx
 import pytest
-from api_client import api_client, lock_portfolio
+from api_client import lock_portfolio
 from conftest import FakeClock
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import Engine
@@ -19,7 +21,8 @@ from test_news import follow
 
 from alphapulse import auth, live_api
 from alphapulse.api import create_app
-from alphapulse.auth_api import CSRF_HEADER, Access
+from alphapulse.auth_api import CSRF_HEADER, Access, book_visible
+from alphapulse.clock import Clock
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
 from alphapulse.live_api import Relay
 from alphapulse.settings import Settings
@@ -35,13 +38,26 @@ FAST = Relay(
 )
 
 
-def client_for(relay: Relay) -> TestClient:
-    return api_client(create_app(Settings(), relay=relay))
+PASSWORD, LOCK = "a long login password", "book-lock"
+OPENED = datetime(2026, 11, 23, 4, 0, tzinfo=UTC)
+
+
+@contextmanager
+def client_for(
+    engine: Engine, relay: Relay = FAST, clock: Clock = lambda: OPENED
+) -> Iterator[TestClient]:
+    """A logged-in browser, since a stream reads its login again while it is open."""
+    with Session(engine) as db:
+        auth.set_password(db, PASSWORD, OPENED, via="terminal")
+    app = create_app(Settings(auth_cookie_secure=False), clock=clock, relay=relay)
+    with TestClient(app, headers={CSRF_HEADER: "1"}) as client:
+        assert client.post("/api/auth/login", json={"password": PASSWORD}).status_code == 204
+        yield client
 
 
 @pytest.fixture
-def client(engine: Engine, redis: Redis) -> Iterator[TestClient]:
-    with client_for(FAST) as client:
+def client(clean_ops: Engine, redis: Redis) -> Iterator[TestClient]:
+    with client_for(clean_ops) as client:
         yield client
 
 
@@ -142,11 +158,13 @@ def test_a_quote_written_after_the_snapshot_arrives_as_quotes(
 
 
 def test_two_quotes_for_a_name_within_one_interval_send_only_the_later(
-    engine: Engine, redis: Redis
+    clean_ops: Engine, redis: Redis
 ) -> None:
     writer = LiveWriter(redis)
     with (
-        client_for(Relay(flush=timedelta(seconds=1), lifetime=timedelta(seconds=5))) as client,
+        client_for(
+            clean_ops, Relay(flush=timedelta(seconds=1), lifetime=timedelta(seconds=5))
+        ) as client,
         client.stream("GET", "/api/live") as response,
     ):
         stream = events(response)
@@ -192,17 +210,17 @@ def test_the_market_opening_arrives_as_feed(client: TestClient, redis: Redis) ->
     assert second["feed"]["status"]["nse"] == "NORMAL_OPEN"
 
 
-def test_a_stream_ends_after_its_lifetime(engine: Engine, redis: Redis) -> None:
+def test_a_stream_ends_after_its_lifetime(clean_ops: Engine, redis: Redis) -> None:
     relay = Relay(flush=timedelta(seconds=0.1), lifetime=timedelta(seconds=0.5))
-    with client_for(relay) as client, client.stream("GET", "/api/live") as response:
+    with client_for(clean_ops, relay) as client, client.stream("GET", "/api/live") as response:
         sent = list(events(response))
 
     assert [event["type"] for event in sent] == ["snapshot"]
 
 
-def test_streams_over_the_cap_are_refused_until_one_closes(engine: Engine, redis: Redis) -> None:
+def test_streams_over_the_cap_are_refused_until_one_closes(clean_ops: Engine, redis: Redis) -> None:
     relay = Relay(lifetime=timedelta(seconds=0.5), max_streams=1)
-    with client_for(relay) as client:
+    with client_for(clean_ops, relay) as client:
         with client.stream("GET", "/api/live") as first:
             stream = events(first)
             next(stream)
@@ -225,7 +243,7 @@ def test_a_stream_opened_while_the_portfolio_is_locked_carries_no_name_he_only_h
     )
     writer.write_status(status(Live()))
 
-    with client_for(FAST) as client, client.stream("GET", "/api/live") as response:
+    with client_for(clean_ops) as client, client.stream("GET", "/api/live") as response:
         stream = events(response)
         first = next(stream)
         writer.write_quotes({RELIANCE: quote("1380.00")}, snapshot=False)
@@ -239,10 +257,6 @@ def test_a_stream_opened_while_the_portfolio_is_locked_carries_no_name_he_only_h
     }
 
 
-PASSWORD, LOCK = "a long login password", "book-lock"
-OPENED = datetime(2026, 11, 23, 4, 0, tzinfo=UTC)
-
-
 @pytest.fixture
 def clock() -> FakeClock:
     return FakeClock(OPENED, step=timedelta(0))
@@ -253,14 +267,11 @@ def browser(clean_ops: Engine, redis: Redis, clock: FakeClock) -> Iterator[TestC
     """A browser logged in with the portfolio unlocked. Every tab of it shares its cookies, so a
     request made while a stream is open is another tab's.
     """
-    with Session(clean_ops) as db:
-        auth.set_password(db, PASSWORD, OPENED, via="terminal")
-        auth.set_portfolio_lock(db, LOCK, OPENED, via="terminal")
-    app = create_app(Settings(auth_cookie_secure=False), clock=clock, relay=FAST)
-    with TestClient(app, headers={CSRF_HEADER: "1"}) as client:
-        for path, password in (("login", PASSWORD), ("portfolio/unlock", LOCK)):
-            answer = client.post(f"/api/auth/{path}", json={"password": password})
-            assert answer.status_code == 204
+    with client_for(clean_ops, clock=clock) as client:
+        with Session(clean_ops) as db:
+            auth.set_portfolio_lock(db, LOCK, OPENED, via="terminal")
+        answer = client.post("/api/auth/portfolio/unlock", json={"password": LOCK})
+        assert answer.status_code == 204
         yield client
 
 
@@ -279,7 +290,9 @@ def test_an_open_stream_stops_naming_his_holdings_when_the_unlock_ends(
 
     with browser.stream("GET", "/api/live") as response:
         stream = events(response)
-        assert set(next(stream)["quotes"]) == {str(RELIANCE), f"isin:{watched}"}
+        opened = next(stream)
+        assert opened["book_visible"] is True
+        assert set(opened["quotes"]) == {str(RELIANCE), f"isin:{watched}"}
         expire(clock, auth.UNLOCK_LIFETIME - timedelta(seconds=1))
         writer.write_quotes({RELIANCE: quote("1378.00")}, snapshot=False)
         assert set(next(stream)["quotes"]) == {str(RELIANCE)}
@@ -293,9 +306,12 @@ def test_an_open_stream_stops_naming_his_holdings_when_the_unlock_ends(
         [last] = stream
 
     assert last["type"] == "snapshot"
+    assert last["book_visible"] is False
     assert set(last["quotes"]) == {f"isin:{watched}"}
     with browser.stream("GET", "/api/live") as response:
-        assert set(next(events(response))["quotes"]) == {f"isin:{watched}"}
+        again = next(events(response))
+    assert again["book_visible"] is False
+    assert set(again["quotes"]) == {f"isin:{watched}"}
 
 
 @pytest.mark.parametrize("how", ["the session expires", "another tab logs out"])
@@ -313,6 +329,44 @@ def test_an_open_stream_ends_with_nothing_more_when_the_login_ends(
         assert list(stream) == []
 
     assert browser.get("/api/live").status_code == 401
+
+
+def end_every_session(engine: Engine) -> None:
+    with Session(engine) as db:
+        auth.log_out_everywhere(db, auth.Client(address=None))
+
+
+def test_a_login_that_ends_between_the_session_gate_and_the_stream_opens_none(
+    clean_ops: Engine, client: TestClient, redis: Redis
+) -> None:
+    LiveWriter(redis).write_quotes({RELIANCE: quote("1377.50")}, snapshot=True)
+
+    def revoked_after_the_gate() -> bool:
+        end_every_session(clean_ops)
+        # With no portfolio lock set the book stays visible, login or none.
+        return True
+
+    app = client.app
+    assert isinstance(app, FastAPI)
+    app.dependency_overrides[book_visible] = revoked_after_the_gate
+    response = client.get("/api/live")
+
+    assert (response.status_code, response.json()) == (401, {"detail": "Log in to continue."})
+
+
+def test_a_login_that_ends_as_the_stream_opens_gets_no_snapshot(
+    clean_ops: Engine, client: TestClient, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    LiveWriter(redis).write_quotes({RELIANCE: quote("1377.50")}, snapshot=True)
+    nameable = live_api._nameable
+
+    def revoked(request: Request, access: Access) -> frozenset[str] | None:
+        end_every_session(clean_ops)
+        return nameable(request, access)
+
+    monkeypatch.setattr(live_api, "_nameable", revoked)
+    with client.stream("GET", "/api/live") as response:
+        assert list(events(response)) == []
 
 
 def test_an_open_stream_ends_when_the_unlock_cannot_be_read_again(

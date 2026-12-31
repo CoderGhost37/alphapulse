@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './client'
 import { restartLive } from './live'
 import type { components } from './schema'
@@ -14,7 +14,8 @@ function detail(error: unknown): string | null {
   return null
 }
 
-export function useAuthState() {
+/** The login state, read again every `pollMs` when given. */
+export function useAuthState(pollMs?: number) {
   return useQuery({
     queryKey: AUTH_STATE,
     queryFn: async (): Promise<AuthState> => {
@@ -23,6 +24,7 @@ export function useAuthState() {
       return data
     },
     staleTime: 0,
+    refetchInterval: pollMs ?? false,
   })
 }
 
@@ -89,6 +91,38 @@ export function showsPortfolio(access: PortfolioAccess): boolean {
   return access === 'open' || access === 'unlocked'
 }
 
+/**
+ * Marks the portfolio locked on this browser, which unmounts every screen and part that shows it, and
+ * then asks the api. The new read also replaces one already on its way, which may say unlocked.
+ */
+function markLocked(queryClient: QueryClient) {
+  queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => ({
+    password_set: true,
+    authenticated: true,
+    ...state,
+    portfolio_lock_set: true,
+    portfolio_unlocked: false,
+    unlocked_until: null,
+  }))
+  void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+}
+
+/**
+ * What to do when the live stream says this browser may not see the portfolio, as when the unlock
+ * ran out or another tab locked it. It hides first and then asks the api, so a failed read of the
+ * login state cannot leave the portfolio on the page.
+ */
+export function hidePortfolio(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
+  if (state?.portfolio_lock_set && !state.portfolio_unlocked) return
+  markLocked(queryClient)
+}
+
+/** Drops everything read while the portfolio showed, since any of it may hold the portfolio, and reads what is still on screen again. */
+export function dropPortfolioReads(queryClient: QueryClient) {
+  void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+}
+
 export function useUnlockPortfolio() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -115,9 +149,7 @@ export function useLockPortfolio() {
     },
     onSuccess: () => {
       restartLive()
-      queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => state && { ...state, portfolio_unlocked: false, unlocked_until: null })
-      // What was read while unlocked holds the portfolio, so none of it stays in the cache.
-      return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+      markLocked(queryClient)
     },
   })
 }

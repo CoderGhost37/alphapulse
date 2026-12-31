@@ -26,6 +26,7 @@ from alphapulse.upstox.errors import (
     UpstoxRateLimitedError,
     UpstoxRefusedError,
     UpstoxResponseError,
+    UpstoxUnansweredError,
     UpstoxUnavailableError,
 )
 from alphapulse.upstox.keys import EquityKey, IndexKey, UpstoxKey
@@ -613,7 +614,7 @@ class UpstoxClient:
                 f"https://{API_HOST}{path}", headers={"Accept": "application/json"}
             )
         except httpx2.TransportError as error:
-            raise UpstoxUnavailableError(f"{shown} could not reach Upstox: {error}") from error
+            raise UpstoxUnansweredError(f"{shown} got no answer from Upstox: {error}") from error
         status = self.last_status = response.status_code
         try:
             body: object = json.loads(response.content, parse_float=Decimal)

@@ -31,6 +31,12 @@ let failures = 0
 let heardAt = 0
 let openedAt = 0
 const listeners = new Set<() => void>()
+let bookHidden: (() => void) | null = null
+
+/** The app shell sets this to take the portfolio off the page when a snapshot says this browser may not see it. */
+export function setBookHiddenHandler(handler: (() => void) | null) {
+  bookHidden = handler
+}
 
 function publish(next: LiveState) {
   state = next
@@ -43,6 +49,7 @@ function apply(event: LiveEvent) {
     case 'snapshot':
       failures = 0
       publish({ quotes: event.quotes, feed: event.feed })
+      if (!event.book_visible) bookHidden?.()
       break
     case 'quotes':
       publish({ ...state, quotes: { ...state.quotes, ...event.quotes } })

@@ -12481,6 +12481,11 @@ export interface components {
         };
         /** SnapshotEvent */
         SnapshotEvent: {
+            /**
+             * Book Visible
+             * @description Whether this browser may see the portfolio now. False tells a page to drop what it shows and keeps of it.
+             */
+            book_visible: boolean;
             feed: components["schemas"]["FeedOut"];
             /**
              * Quotes

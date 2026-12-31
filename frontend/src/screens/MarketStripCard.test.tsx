@@ -290,7 +290,7 @@ describe('Live strip', () => {
     const nifty = await tile('Indices', 'Nifty 50')
     expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()
 
-    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
+    sendLive({ type: 'snapshot', book_visible: true, quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
 
     expect(nifty.getByText('26,100.50')).toBeInTheDocument()
     expect(nifty.getByText('+0.12%')).toBeInTheDocument()
@@ -306,7 +306,7 @@ describe('Live strip', () => {
     stubApi()
     renderApp('/market')
     const nifty = await tile('Indices', 'Nifty 50')
-    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
+    sendLive({ type: 'snapshot', book_visible: true, quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
 
     sendLive({ type: 'feed', feed: feed('backoff', '2026-11-23T11:02:13+05:30') })
 
@@ -318,10 +318,10 @@ describe('Live strip', () => {
     stubApi()
     renderApp('/market')
     const nifty = await tile('Indices', 'Nifty 50')
-    sendLive({ type: 'snapshot', quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
+    sendLive({ type: 'snapshot', book_visible: true, quotes: { 'index:NIFTY 50': NIFTY_LIVE }, feed: feed('live') })
     expect(nifty.getByText('26,100.50')).toBeInTheDocument()
 
-    sendLive({ type: 'snapshot', quotes: {}, feed: feed('live') })
+    sendLive({ type: 'snapshot', book_visible: true, quotes: {}, feed: feed('live') })
 
     expect(nifty.getByText('26,068.15')).toBeInTheDocument()
     expect(nifty.getByText('Close of 20 Nov 2026 · Upstox')).toBeInTheDocument()

@@ -64,6 +64,7 @@ from alphapulse.upstox.client import CircuitLimits
 from alphapulse.upstox.errors import (
     UpstoxError,
     UpstoxRateLimitedError,
+    UpstoxUnansweredError,
     UpstoxUnavailableError,
 )
 from alphapulse.upstox.market_indices import MARKET_INDICES
@@ -859,7 +860,11 @@ def test_a_restart_keeps_the_limits_and_a_new_name_waits_its_turn(
 
 @pytest.mark.parametrize(
     ("error", "minutes"),
-    [(UpstoxRateLimitedError("429"), 60), (UpstoxUnavailableError("503"), 15)],
+    [
+        (UpstoxRateLimitedError("429"), 60),
+        (UpstoxUnansweredError("timed out"), 60),
+        (UpstoxUnavailableError("503"), 15),
+    ],
 )
 def test_a_failed_read_waits_even_across_a_restart_and_marks_nothing(
     make_rig: Callable[..., Rig], redis: Redis, error: UpstoxError, minutes: int

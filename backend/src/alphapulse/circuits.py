@@ -3,8 +3,9 @@ they come from Upstox's full quote route: one request for every name, through th
 
 The first read of a day is just after the open. Another is made only when a name was not in the
 last one, or when a price is near or past a limit, which the exchange may have moved. No two
-attempts are closer than `EVERY`, nor than `RATE_LIMITED` when the first was refused with a 429 or
-its answer was never recorded, and a day has at most `A_DAY`.
+attempts are closer than `EVERY`. They are `RATE_LIMITED` apart when the first was refused with a
+429 or no answer to it is known: a timeout, a lost connection, a feed that died waiting. A day has
+at most `A_DAY`.
 
 Redis keeps the count and the wait, so a restarted feed goes on from them. Redis itself saves
 nothing, so its own restart loses them. The day's record is therefore started before the open, and
@@ -21,7 +22,7 @@ from alphapulse.clock import IST
 from alphapulse.live import Band, CircuitRead, CircuitSide, LiveReader, LiveWriter, Quote, Symbol
 from alphapulse.market_calendar import Calendar
 from alphapulse.upstox.client import CircuitLimits
-from alphapulse.upstox.errors import UpstoxError, UpstoxRateLimitedError
+from alphapulse.upstox.errors import UpstoxError, UpstoxRateLimitedError, UpstoxUnansweredError
 
 log = logging.getLogger(__name__)
 
@@ -104,8 +105,8 @@ class Circuits:
         try:
             limits = self._ask(isins)
         except UpstoxError as error:
-            limited = isinstance(error, UpstoxRateLimitedError)
-            wait = RATE_LIMITED if limited else EVERY
+            maybe_limited = isinstance(error, UpstoxRateLimitedError | UpstoxUnansweredError)
+            wait = RATE_LIMITED if maybe_limited else EVERY
             log.warning("no circuit limits, next try in %s: %s", wait, error)
             self._keep(found.model_copy(update={"next_at": now + wait}))
             return False

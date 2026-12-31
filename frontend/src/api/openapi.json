@@ -23024,6 +23024,11 @@
       },
       "SnapshotEvent": {
         "properties": {
+          "book_visible": {
+            "description": "Whether this browser may see the portfolio now. False tells a page to drop what it shows and keeps of it.",
+            "title": "Book Visible",
+            "type": "boolean"
+          },
           "feed": {
             "$ref": "#/components/schemas/FeedOut"
           },
@@ -23043,6 +23048,7 @@
         },
         "required": [
           "type",
+          "book_visible",
           "quotes",
           "feed"
         ],
