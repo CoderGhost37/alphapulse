@@ -7,10 +7,11 @@ import pytest
 
 from alphapulse.alerts import derive
 from alphapulse.alerts.derive import Holding, Stored
+from alphapulse.alerts.detail import key
 from alphapulse.clock import IST
 from alphapulse.daily import rule
 from alphapulse.daily.rule import Buy, BuyLater, Facts, Hold, LimitOrder, MarketOrder, Sell, Stock
-from alphapulse.live import Quote
+from alphapulse.live import CircuitSide, Quote
 from alphapulse.picks.charges import Side, charges
 
 D = Decimal
@@ -51,32 +52,20 @@ def hold(n: int, rank: int) -> Hold:
     return Hold(stock(n), D(10), facts(rank))
 
 
-def test_a_holding_crossing_the_watch_rank_raises_one_alert_and_not_the_next_day() -> None:
-    before = stored(hold(1, 48), hold(2, 55), hold(3, 30))
-    today = stored(hold(1, 51), hold(2, 57), hold(3, 50))
-
-    found = derive.drop_outs(today, before)
-
-    assert [(a.symbol, a.rank, a.near_rank) for a in found] == [("S1", 51, True)]
-    assert derive.drop_outs(stored(hold(1, 53)), today) == []
+def test_a_kept_holding_between_the_watch_and_sell_ranks_is_near_the_exit() -> None:
+    found = derive.drop_outs(stored(hold(1, 50), hold(2, 51), hold(3, 60)))
+    assert [(a.symbol, a.rank, a.near_rank) for a in found] == [("S2", 51, True), ("S3", 60, True)]
 
 
-def test_with_no_day_before_every_holding_near_the_exit_is_new() -> None:
-    assert [a.symbol for a in derive.drop_outs(stored(hold(1, 60), hold(2, 50)), None)] == ["S1"]
+def test_a_holding_near_the_bottom_of_the_pool_is_at_risk_topped_up_or_not() -> None:
+    topped_up = buy(2, 10, LimitOrder(5, D("1010.00"), D(5_050)), held="3")
+    not_held = buy(3, 10, LimitOrder(5, D("1010.00"), D(5_050)))
+    places = {stock(1).isin: 180, stock(2).isin: 181, stock(3).isin: 199}
 
+    (found,) = derive.drop_outs(stored(hold(1, 10), topped_up, not_held, traded=places))
 
-def test_a_holding_near_the_bottom_of_the_pool_is_at_risk_of_leaving_it() -> None:
-    near = stock(1).isin
-    today = stored(hold(1, 10), hold(2, 10), traded={near: 185, stock(2).isin: 100})
-
-    (found,) = derive.drop_outs(today, stored(hold(1, 10), traded={near: 150}))
-
-    assert (found.near_pool_edge, found.near_rank, found.traded_place, found.pool) == (
-        True,
-        False,
-        185,
-        200,
-    )
+    assert (found.symbol, found.near_pool_edge, found.near_rank) == ("S2", True, False)
+    assert (found.traded_place, found.pool) == (181, 200)
 
 
 def buy(n: int, rank: int, order: LimitOrder | BuyLater, held: str = "0") -> Buy:
@@ -91,7 +80,7 @@ def test_a_top_buy_that_waits_for_a_slot_says_the_fresh_money_it_needs() -> None
         buy(4, 3, LimitOrder(49, D("1010.00"), D(49_490))),
     )
 
-    (found,) = derive.blocked_buys(today, None)
+    (found,) = derive.blocked_buys(today)
 
     amount = 49 * D("1010.00")
     assert (found.symbol, found.rank, found.shares, found.why) == ("S1", 2, 49, "book_full")
@@ -99,17 +88,18 @@ def test_a_top_buy_that_waits_for_a_slot_says_the_fresh_money_it_needs() -> None
     assert found.money_needed <= D(50_000)
 
 
-def test_a_buy_that_already_waited_the_day_before_raises_nothing_again() -> None:
-    waiting = buy(1, 2, BuyLater.BOOK_FULL)
-    assert derive.blocked_buys(stored(waiting), stored(waiting)) == []
-
-
-def quote(price: str, previous: str | None = "100", on: date = TODAY) -> Quote:
+def quote(
+    price: str,
+    previous: str | None = "100",
+    on: date = TODAY,
+    circuit: CircuitSide | None = None,
+) -> Quote:
     return Quote(
         price=D(price),
         previous_close=None if previous is None else D(previous),
         traded_at=datetime.combine(on, time(11, 5), IST),
         quantity=1,
+        circuit=circuit,
     )
 
 
@@ -133,3 +123,14 @@ def test_a_small_old_unbased_or_split_move_is_not_big() -> None:
         "INE4": quote("50"),
     }
     assert derive.big_moves(held, quotes, TODAY, frozenset({"INE4"})) == []
+
+
+def test_a_holding_at_a_circuit_limit_is_told_whatever_its_move_and_apart_from_it() -> None:
+    held = [Holding("INE1", "S1", "One")]
+    (moved,) = derive.big_moves(held, {"INE1": quote("91")}, TODAY)
+    (stuck,) = derive.big_moves(held, {"INE1": quote("95", circuit="lower")}, TODAY)
+    assert (stuck.circuit, stuck.change_pct) == ("lower", D("-5.00"))
+    assert (key(moved), key(stuck)) == (
+        "alert:big_move:2026-12-31:INE1",
+        "alert:big_move:2026-12-31:INE1:lower",
+    )

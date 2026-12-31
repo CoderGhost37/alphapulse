@@ -3,9 +3,12 @@ them. The key (`detail.key`) is one per type, IST day and stock, so building aga
 
 - From today's stored Today day, once it is built: a holding Today sells because its trend
   turned down at the close, a holding that came near the sell rank or the pool's edge, and a
-  top buy that waits for a slot. They read the stored calls and never change one.
-- From the feed's latest quotes during the session: a holding far from the previous close.
-  The feed's one socket already follows every holding, so this asks no broker for anything.
+  top buy that waits for a slot. They read the stored calls and never change one. One that
+  goes on from day to day is told once, not every day.
+- From the feed's latest quotes during the session: a holding far from the previous close, or
+  at a circuit limit.
+  The feed's one socket already follows his holdings, so this asks no broker for anything. A
+  holding the feed does not follow has no quote and raises none.
 """
 
 from collections.abc import Iterable, Mapping
@@ -16,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.alerts import derive
-from alphapulse.alerts.detail import ALERT, Alert, key
+from alphapulse.alerts.detail import ALERT, Alert, DayAlert, day_key, events, key
 from alphapulse.alerts.words import action, headline
 from alphapulse.clock import IST
 from alphapulse.daily import store as days
@@ -30,11 +33,15 @@ from alphapulse.settings import Settings
 from alphapulse.suggestions.channels import deliver, deliver_grok, notify
 
 
+def _exists(session: Session, found: str) -> bool:
+    return session.scalar(select(Suggestion.id).where(Suggestion.key == found)) is not None
+
+
 def _write(session: Session, alerts: Iterable[Alert], now: datetime) -> int:
     added = 0
     for alert in alerts:
         found = key(alert)
-        if session.scalar(select(Suggestion.id).where(Suggestion.key == found)) is not None:
+        if _exists(session, found):
             continue
         suggestion = Suggestion(
             kind=SuggestionKind.ALERT,
@@ -57,24 +64,35 @@ def _read(stored: days.Stored) -> derive.Stored:
     return derive.Stored(stored.day, stored.body.pool, stored.body.traded)
 
 
+def _told(session: Session, alert: DayAlert) -> bool:
+    """Whether an alert already written told him this. Goes back through the stored days on
+    which it held without a break to the one whose alert was written. A day whose alert was
+    never written, such as one from before alerts or while the worker was down, tells nothing.
+    """
+    day = alert.trade_date
+    while (before := days.previous(session, day)) is not None:
+        day = before.day.trade_date
+        same = [
+            a
+            for a in derive.from_day(_read(before))
+            if (a.alert, a.isin) == (alert.alert, alert.isin) and events(alert) <= events(a)
+        ]
+        if not same:
+            return False
+        if _exists(session, day_key(alert, day)):
+            return True
+    return False
+
+
 def from_day(session: Session, now: datetime) -> int:
-    """The alerts of today's stored day, in the caller's transaction. None before it is built."""
-    today = now.astimezone(IST).date()
-    stored = days.stored_on(session, today)
+    """The new alerts of today's stored day, in the caller's transaction. None before it is
+    built.
+    """
+    stored = days.stored_on(session, now.astimezone(IST).date())
     if stored is None:
         return 0
-    current = _read(stored)
-    before = days.previous(session, today)
-    then = None if before is None else _read(before)
-    return _write(
-        session,
-        [
-            *derive.stops(current),
-            *derive.drop_outs(current, then),
-            *derive.blocked_buys(current, then),
-        ],
-        now,
-    )
+    found = [a for a in derive.from_day(_read(stored)) if not _exists(session, key(a))]
+    return _write(session, [a for a in found if not _told(session, a)], now)
 
 
 def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote]) -> int:

@@ -121,7 +121,7 @@ def test_todays_day_writes_each_alert_once_in_the_inbox(
         f"alert:drop_out_risk:2026-12-31:{stocks[2].isin}",
         f"alert:buy_blocked:2026-12-31:{stocks[1].isin}",
     ]
-    assert rows[0].headline == "S1's trend turned down at the close, so Today sells it"
+    assert rows[0].headline == "S1 met its stop at the close, so Today sells it"
     assert rows[2].detail is not None and rows[2].detail["money_needed"] == "49572.35"
     channels = session.scalars(
         select(Notification.channel).where(Notification.suggestion_id == rows[0].id)
@@ -257,17 +257,118 @@ def test_a_channel_turned_off_for_a_type_does_not_get_it(
 
 
 @pytest.mark.usefixtures("stocks")
-def test_grok_bot_off_sends_nothing_and_half_set_says_so_on_one_alert(
+def test_a_webhook_half_set_up_is_off_and_a_bad_one_says_so_on_one_alert(
     session: Session, tmp_path: Path
 ) -> None:
     build(session, at(9, 5), JOBS)
-    assert to_grok(session, Settings(), FakeRoutine(), at(16, 0)) == 0
-    half = Settings(grok_webhook_url=URL)
-    assert to_grok(session, half, FakeRoutine(), at(16, 0)) == 1
-    detail = session.scalars(
-        select(Notification.detail).where(Notification.channel == NotificationChannel.GROK_BOT)
-    )
-    assert list(detail) == ["GROK_WEBHOOK_SECRET_FILE is not set."]
+    secret = tmp_path / "grok_webhook_secret"
+    assert to_grok(session, Settings(grok_webhook_url=URL), FakeRoutine(), at(16, 0)) == 0
+    template = Settings(grok_webhook_url="", grok_webhook_secret_file=secret)
+    assert to_grok(session, template, FakeRoutine(), at(16, 0)) == 0
+    assert grok_status(session) == {}
+
+    bad = Settings(grok_webhook_url=URL, grok_webhook_secret_file=secret)
+    assert to_grok(session, bad, FakeRoutine(), at(16, 0)) == 1
+    assert grok_status(session) == {"stop_met": NotificationStatus.FAILED}
+
+
+@pytest.mark.usefixtures("stocks")
+def test_a_digest_that_failed_all_evening_goes_the_next_morning(
+    session: Session, grok_on: Settings
+) -> None:
+    build(session, at(9, 5), JOBS)
+    routine = FakeRoutine()
+    to_grok(session, grok_on, routine, at(9, 5))
+    routine.answer = httpx2.Response(503)
+    to_grok(session, grok_on, routine, at(23, 55))
+    routine.answer = httpx2.Response(204)
+
+    tomorrow = TODAY + timedelta(days=1)
+    assert to_grok(session, grok_on, routine, at(10, 0, tomorrow)) == 2
+    assert routine.payloads[-1]["delivery"] == "digest"
+
+
+def test_a_digest_a_day_overdue_is_dropped(
+    session: Session, stocks: list[Stock], grok_on: Settings
+) -> None:
+    build(session, at(9, 5), JOBS)
+    late = at(16, 0, TODAY + timedelta(days=1))
+    assert to_grok(session, grok_on, FakeRoutine(), late) == 0
+
+
+def test_an_alert_the_routine_refuses_does_not_hold_back_the_rest(
+    session: Session, grok_on: Settings
+) -> None:
+    calls = [
+        Sell(instrument(session, n), D(10), facts(30, -1), MarketOrder(10, D(1)), None)
+        for n in (1, 2)
+    ]
+    store_day(session, TODAY, *calls)
+    build(session, at(9, 5), JOBS)
+
+    refusing = FakeRoutine()
+    refusing.answer = httpx2.Response(422)
+    assert to_grok(session, grok_on, refusing, at(9, 5)) == 2
+    down = FakeRoutine()
+    down.answer = httpx2.Response(401)
+    assert to_grok(session, grok_on, down, at(9, 10)) == 1
+
+
+def test_two_jobs_sending_at_once_send_an_alert_once(clean_ops: Engine, grok_on: Settings) -> None:
+    with Session(clean_ops) as session:
+        stock = instrument(session, 1)
+        store_day(session, TODAY, Sell(stock, D(9), facts(30, -1), MarketOrder(9, D(1)), None))
+        build(session, at(9, 5), JOBS)
+        session.commit()
+    second = FakeRoutine()
+
+    class Racing(FakeRoutine):
+        """While it answers the first job, a second one runs."""
+
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            with Session(clean_ops) as other:
+                assert to_grok(other, grok_on, second, at(9, 5)) == 0
+            return super().__call__(request)
+
+    first = Racing()
+    with Session(clean_ops) as session:
+        assert to_grok(session, grok_on, first, at(9, 5)) == 1
+    with Session(clean_ops) as session:
+        assert to_grok(session, grok_on, second, at(9, 6)) == 0
+    assert (len(first.payloads), second.payloads) == (1, [])
+
+
+def told(session: Session, day: date, *calls: rule.Call, built: bool = True) -> list[str]:
+    """The types of the alerts the day of `calls` adds. `built` False stores it unalerted."""
+    store_day(session, day, *calls)
+    if not built:
+        return []
+    before = {r.id for r in alert_rows(session)}
+    build(session, at(9, 5, day), JOBS)
+    return [r.key.split(":")[1] for r in alert_rows(session) if r.id not in before]
+
+
+def test_what_goes_on_from_day_to_day_is_told_once_until_it_ends(session: Session) -> None:
+    one, two = instrument(session, 1), instrument(session, 2)
+    days = [TODAY + timedelta(days=n) for n in range(6)]
+    waiting = Sell(one, D(10), facts(30, -1), rule.SaleLater.LONG_TERM, None)
+    placed = Sell(one, D(10), facts(30, -1), MarketOrder(10, D(1)), None)
+    blocked = Buy(two, D(0), facts(2), D("1010.00"), BuyLater.BOOK_FULL, D(50_000))
+    lower = Buy(two, D(0), facts(9), D("1010.00"), BuyLater.BOOK_FULL, D(50_000))
+
+    assert told(session, days[0], waiting, blocked) == ["stop_met", "buy_blocked"]
+    assert told(session, days[1], waiting, blocked) == []
+    assert told(session, days[2], waiting, lower) == []
+    # The sale can go now, and the buy waits near the top of the board again.
+    assert told(session, days[3], placed, blocked) == ["stop_met", "buy_blocked"]
+    assert told(session, days[4], placed, blocked) == []
+
+
+def test_what_began_on_a_day_never_alerted_is_still_told(session: Session) -> None:
+    near = Hold(instrument(session, 1), D(10), facts(55))
+    assert told(session, SESSION, near, built=False) == []
+    assert told(session, TODAY, near) == ["drop_out_risk"]
+    assert told(session, TODAY + timedelta(days=1), near) == []
 
 
 def held(session: Session, *stocks: Stock) -> None:

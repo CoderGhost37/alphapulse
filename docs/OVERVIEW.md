@@ -168,11 +168,11 @@ Since 31 Dec 2026 Alerts also holds four alerts on his holdings and Today's buys
 | Alert | When | Grok Bot |
 |---|---|---|
 | Stop met | Today sells a holding because its close and its 50-day average are both under its 200-day average. Written when the day's calls are built from the previous close. | At once |
-| Near the exit | A holding's rank first passes 50, on its way to the sell rank of 60, or it first comes within 20 places of the bottom of the 200 most traded. | Digest |
-| Big move | A holding trades 8% or more from the previous close during the session, from the feed's own quotes. Information only. Not raised on a split, bonus or demerger's ex-date. | At once |
-| Strong buy waiting | A buy ranked 5 or better first waits because every slot is taken, with the fresh money one slot of it takes at its limit. | Digest |
+| Near the exit | A holding's rank passes 50, on its way to the sell rank of 60, or it comes within 20 places of the bottom of the 200 most traded. | Digest |
+| Big move | A holding trades 8% or more from the previous close during the session, or at a circuit limit, from the feed's own quotes, read each minute. Information only. Not raised on a split, bonus or demerger's ex-date. | At once |
+| Strong buy waiting | A buy ranked 5 or better waits because every slot is taken, with the fresh money one slot of it takes at its limit. | Digest |
 
-Each alert is written once a stock and day, and each channel takes it once. Grok Bot, his own routine, gets each alert as signed JSON: the urgent ones alone, the others in one digest at 16:00 IST. Settings, Alert channels, turns Telegram or Grok Bot off for any alert type. A circuit hit waits for the feed to read circuit limits.
+Each alert is written once a stock and day. One that goes on from day to day is told once: again only when it ends and comes back, when a second reason joins it, or when a sale that waited can be placed. Grok Bot, his own routine, gets each alert as signed JSON: the urgent ones alone, the others in one digest at 16:00 IST. Settings, Alert channels, turns Telegram or Grok Bot off for any alert type. A circuit hit is told once the feed reads circuit limits, which the live prices branch adds.
 
 ## What the app never does
 

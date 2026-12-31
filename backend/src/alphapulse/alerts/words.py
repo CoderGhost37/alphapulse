@@ -11,8 +11,10 @@ from alphapulse.picks.digest import inr
 
 def headline(alert: Alert) -> str:
     match alert:
+        case StopMet(symbol=s, shares=0):
+            return f"{s} met its stop at the close, but its sale waits"
         case StopMet(symbol=s):
-            return f"{s}'s trend turned down at the close, so Today sells it"
+            return f"{s} met its stop at the close, so Today sells it"
         case DropOutRisk(symbol=s, near_rank=True):
             return f"{s}'s rank is nearing Today's sell rank"
         case DropOutRisk(symbol=s):
@@ -43,7 +45,7 @@ def action(alert: Alert) -> str:
             )
         case DropOutRisk():
             return (
-                "Nothing to do yet: Today still holds it. Today sells a holding whose rank falls "
+                "Nothing to do yet: Today still keeps it. Today sells a holding whose rank falls "
                 "past the sell rank or that leaves the pool of most traded stocks."
             )
         case BigMove():

@@ -50,6 +50,7 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # over the job's next runs.
 TELEGRAM_BATCH = 10
 WHERE = "Open Alerts in AlphaPulse for the detail."
+# How long after it was due an alert is still sent to Grok Bot.
 GROK_WINDOW = timedelta(hours=24)
 GROK_BATCH = 10
 # Half an hour after the close, when no order of the day can go in any more.
@@ -322,21 +323,29 @@ def _digest_id(now: datetime, ids: Sequence[int]) -> str:
     return f"digest-{day}-{hashlib.sha256(joined).hexdigest()[:16]}"
 
 
+def _digest_due(created_at: datetime) -> datetime:
+    """`DIGEST_AT` on the alert's own IST day, or at once for one built after it."""
+    at = datetime.combine(created_at.astimezone(IST).date(), DIGEST_AT, IST)
+    return max(at, created_at)
+
+
 def _grok_pending(
     session: Session, now: datetime, prefs: Prefs
 ) -> tuple[list[tuple[Suggestion, Alert]], list[tuple[Suggestion, Alert]]]:
     """The alerts Grok Bot has not taken that he left on for it: urgent ones, and the rest
-    once the digest is due.
+    once their digest is due, each for `GROK_WINDOW` from then.
     """
     urgent: list[tuple[Suggestion, Alert]] = []
     digest: list[tuple[Suggestion, Alert]] = []
-    for suggestion in _unsent(session, now, NotificationChannel.GROK_BOT, GROK_WINDOW):
+    # A digest alert is due up to a day after it was built, so two windows reach every one.
+    for suggestion in _unsent(session, now, NotificationChannel.GROK_BOT, 2 * GROK_WINDOW):
         alert = _alert(suggestion)
         if alert is None or NotificationChannel.GROK_BOT not in prefs[alert_type(alert)]:
             continue
-        (urgent if alert_type(alert) in URGENT else digest).append((suggestion, alert))
-    if now.astimezone(IST).time() < DIGEST_AT:
-        digest = []
+        soon = alert_type(alert) in URGENT
+        due = suggestion.created_at if soon else _digest_due(suggestion.created_at)
+        if due <= now < due + GROK_WINDOW:
+            (urgent if soon else digest).append((suggestion, alert))
     return urgent[:GROK_BATCH], digest
 
 
@@ -351,8 +360,8 @@ def deliver_grok(
 ) -> int:
     """Sends Grok Bot each urgent alert on its own and, from `DIGEST_AT` IST, the rest in one
     digest, committing each attempt as it is recorded so a later failure sends nothing twice.
-    Stops at the first delivery that fails and leaves the rest for the next run. Returns the
-    alerts it tried.
+    Goes on past a body the routine refused, and stops at any other failure, which the rest
+    would meet too, leaving them for the next run. Returns the alerts it tried.
     """
     unusable: str | None = None
     try:
@@ -400,6 +409,8 @@ def deliver_grok(
                         "reason": str(error),
                     },
                 )
+                if error.refused:
+                    continue
                 break
             for suggestion, _ in claimed:
                 _record(session, suggestion, NotificationChannel.GROK_BOT, now)

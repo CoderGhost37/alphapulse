@@ -73,10 +73,18 @@ def test_an_unreachable_routine_never_quotes_the_url() -> None:
     assert str(raised.value) == "Grok Bot could not be reached: ConnectError"
 
 
-def test_no_log_line_of_a_send_holds_the_url_or_the_secret(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "url",
+    [
+        URL,
+        "https://GROK.example:443/hooks/routine-key-0123456789",
+        "https://grok.example/a b/routine-key-0123456789",
+    ],
+)
+def test_no_log_line_of_a_send_holds_the_key_in_the_url_or_the_secret(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, url: str
 ) -> None:
-    settings = Settings(grok_webhook_url=URL, grok_webhook_secret_file=secret_file(tmp_path))
+    settings = Settings(grok_webhook_url=url, grok_webhook_secret_file=secret_file(tmp_path))
     webhook = read_webhook(settings)
     assert webhook is not None
     caplog.set_level(logging.DEBUG)
@@ -88,7 +96,7 @@ def test_no_log_line_of_a_send_holds_the_url_or_the_secret(
     lines = [record.getMessage() for record in caplog.records]
     # The request line of a URL never read as the webhook shows the logger was listening.
     assert any("other.example" in line for line in lines)
-    assert not any(URL in line or SECRET in line for line in lines)
+    assert not any("routine-key" in line or SECRET in line for line in lines)
 
 
 def secret_file(tmp_path: Path, text: str = SECRET) -> Path:
@@ -97,15 +105,18 @@ def secret_file(tmp_path: Path, text: str = SECRET) -> Path:
     return path
 
 
-def test_the_channel_is_off_with_neither_setting_and_refused_with_one(tmp_path: Path) -> None:
+def test_the_channel_is_off_while_either_setting_is_unset(tmp_path: Path) -> None:
     assert read_webhook(Settings()) is None
-    with pytest.raises(GrokError, match="GROK_WEBHOOK_SECRET_FILE is not set"):
-        read_webhook(Settings(grok_webhook_url=URL))
-    with pytest.raises(GrokError, match="GROK_WEBHOOK_URL is not set"):
-        read_webhook(Settings(grok_webhook_secret_file=secret_file(tmp_path)))
+    assert read_webhook(Settings(grok_webhook_url=URL)) is None
+    assert read_webhook(Settings(grok_webhook_secret_file=secret_file(tmp_path))) is None
+    # As `worker.env.example` and Compose leave it: a secret's path and a blank URL.
+    blank = Settings(grok_webhook_url="", grok_webhook_secret_file=tmp_path / "none")
+    assert read_webhook(blank) is None
 
 
-@pytest.mark.parametrize("url", ["http://grok.example/hook", "grok.example/hook"])
+@pytest.mark.parametrize(
+    "url", ["http://grok.example/hook", "grok.example/hook", "https://grok.example:abc/hook"]
+)
 def test_only_an_https_webhook_is_used(tmp_path: Path, url: str) -> None:
     settings = Settings(grok_webhook_url=url, grok_webhook_secret_file=secret_file(tmp_path))
     with pytest.raises(GrokError, match="https"):

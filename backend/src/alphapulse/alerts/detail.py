@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from alphapulse.live import CircuitSide
+
 
 class AlertType(StrEnum):
     STOP_MET = "stop_met"
@@ -71,7 +73,7 @@ class BigMove(_Detail):
     # Percent from the previous close, to two places.
     change_pct: Decimal
     threshold_pct: Decimal
-    circuit: Literal["upper", "lower"] | None = None
+    circuit: CircuitSide | None = None
 
 
 class BuyBlocked(_Detail):
@@ -89,6 +91,8 @@ class BuyBlocked(_Detail):
     slots: int
 
 
+# The alerts a stored Today day raises.
+DayAlert = StopMet | DropOutRisk | BuyBlocked
 Alert = Annotated[StopMet | DropOutRisk | BigMove | BuyBlocked, Field(discriminator="alert")]
 ALERT: TypeAdapter[Alert] = TypeAdapter(Alert)
 
@@ -98,6 +102,31 @@ def alert_type(alert: Alert) -> AlertType:
 
 
 def key(alert: Alert) -> str:
-    """One alert per event per IST day: the type, the day and the stock."""
-    day = alert.day if isinstance(alert, BigMove) else alert.trade_date
-    return f"alert:{alert.alert}:{day.isoformat()}:{alert.isin}"
+    """One alert per event per IST day: the type, the day and the stock, and for a stock at a
+    circuit limit, which one, since it may have made a big move before it got there.
+    """
+    if isinstance(alert, BigMove):
+        side = "" if alert.circuit is None else f":{alert.circuit}"
+        return f"alert:{alert.alert}:{alert.day.isoformat()}:{alert.isin}{side}"
+    return day_key(alert, alert.trade_date)
+
+
+def day_key(alert: DayAlert, trade_date: date) -> str:
+    """The key the alert has, or would have had, on the stored day of `trade_date`."""
+    return f"alert:{alert.alert}:{trade_date.isoformat()}:{alert.isin}"
+
+
+def events(alert: DayAlert) -> frozenset[str]:
+    """What the alert tells him. The same again on the next stored day is no news, while a
+    second reason, or a waiting sale that can now be placed, is.
+    """
+    match alert:
+        case StopMet(shares=0):
+            return frozenset({"down"})
+        case StopMet():
+            return frozenset({"down", "placed"})
+        case DropOutRisk():
+            reasons = {"rank": alert.near_rank, "pool_edge": alert.near_pool_edge}
+            return frozenset(name for name, near in reasons.items() if near)
+        case BuyBlocked():
+            return frozenset({"waits"})
