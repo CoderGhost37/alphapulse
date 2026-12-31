@@ -161,7 +161,7 @@ export function stopsNote(count: number, total: number): string | null {
 
 export function dayChangeNote(read: Positions): string | null {
   const { day_change_of: of, day_change_left_out: count } = read.totals
-  if (of === null) return 'No holding has a change of today’s session yet.'
+  if (of === null) return 'No holding has a day’s change to show.'
   return [`Of ${formatIstDate(of)}.`, leftOutNote(count, read.positions.length)].filter((part) => part !== null).join(' ')
 }
 

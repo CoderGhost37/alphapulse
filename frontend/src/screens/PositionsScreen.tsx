@@ -54,7 +54,7 @@ function Versus({ found }: { found: PositionVersus }) {
   )
 }
 
-const COLUMNS: readonly Column<Position>[] = [
+const CELLS: readonly Column<Position>[] = [
   {
     id: 'holding',
     header: WORDS.holding,
@@ -97,17 +97,29 @@ const COLUMNS: readonly Column<Position>[] = [
       ),
   },
   {
-    id: 'gain',
-    header: WORDS.gain,
+    id: 'value',
+    header: WORDS.value,
     numeric: true,
     cell: (p) => (
       <Lines>
         <span>{p.value === null ? WORDS.noValue : formatInr(p.value)}</span>
         <Note>{p.unsettled}</Note>
-        {p.gain !== null && <Change kind="inr" value={p.gain} />}
-        {p.gain_pct !== null && <Change kind="percent" value={p.gain_pct} />}
       </Lines>
     ),
+  },
+  {
+    id: 'gain',
+    header: WORDS.gain,
+    numeric: true,
+    cell: (p) =>
+      p.gain === null ? (
+        WORDS.notKnown
+      ) : (
+        <Lines>
+          <Change kind="inr" value={p.gain} />
+          {p.gain_pct !== null && <Change kind="percent" value={p.gain_pct} />}
+        </Lines>
+      ),
   },
   {
     id: 'today',
@@ -183,6 +195,23 @@ const COLUMNS: readonly Column<Position>[] = [
     ),
   },
 ]
+
+// On a phone the rows stack and the headers leave the screen, so each cell carries its own name there.
+const COLUMNS: readonly Column<Position>[] = CELLS.map((column) =>
+  column.id === 'holding'
+    ? column
+    : {
+        ...column,
+        cell: (p) => (
+          <>
+            <span aria-hidden className={styles.label}>
+              {column.header}
+            </span>
+            {column.cell(p)}
+          </>
+        ),
+      },
+)
 
 function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (

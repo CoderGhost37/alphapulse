@@ -98,7 +98,6 @@ class MarketNow:
 class Buy:
     on: date
     quantity: Decimal
-    unit_cost: Decimal
 
 
 @dataclass(frozen=True)
@@ -327,7 +326,7 @@ def _entry(row: HoldingValue | None, found: Check, today: date) -> Entry | str:
         quantity=row.quantity,
         cost=row.cost,
         fees=row.fees,
-        buys=tuple(Buy(lot.acquired_on, lot.remaining_quantity, lot.unit_cost) for lot in lots),
+        buys=tuple(Buy(lot.acquired_on, lot.remaining_quantity) for lot in lots),
         lots=lots,
     )
 
@@ -348,6 +347,13 @@ def _index_closes(session: Session, since: date, through: date) -> dict[str, lis
     return found
 
 
+def _all_there(lots: Sequence[Lot], on: date) -> bool:
+    """Every lot's shares existed on `on`. Shares of a demerged company keep their parent's buy
+    day and came only on its ex-date.
+    """
+    return all(lot.available_from <= on for lot in lots)
+
+
 def versus(
     lots: Sequence[Lot],
     value: Decimal,
@@ -359,10 +365,15 @@ def versus(
     close of `on`. Overview's twin counts a buy at the index's last close before it when its own
     day has none; here the index needs a close of each buy's trading day, and one of `on`.
     """
-    if any(lot.acquired_on > on for lot in lots):
-        waits = f"It waits for the close of its last buy's day; the latest is of {day_text(on)}."
+    if not _all_there(lots, on):
+        waits = (
+            "It waits for the close of the day its newest shares came; the latest is of "
+            f"{day_text(on)}."
+        )
         return _none(waits)
-    flows = [(lot.acquired_on, -(lot.remaining_cost + lot.remaining_fees)) for lot in lots]
+    # Bonus shares cost nothing, so they put nothing in the index on their day.
+    paid = [(lot.acquired_on, lot.remaining_cost + lot.remaining_fees) for lot in lots]
+    flows = [(day, -amount) for day, amount in paid if amount != 0]
     invested = -sum((amount for _, amount in flows), ZERO)
     found: list[Versus | NoVersus] = []
     for code, name in INDICES:
@@ -620,7 +631,8 @@ def _compared(
     calendar: Calendar,
 ) -> tuple[tuple[Versus | NoVersus, ...], int]:
     """The holdings together against each index at the newest close, and how many are left out:
-    those with no known cost, no close of that day, or a buy after it.
+    those with no known cost, no close of that day, or shares that came after it. An index close
+    missing on any buy's day withholds that index's whole total, with why.
     """
     known = [(p, p.entry, closes.get(p.instrument.id)) for p in positions]
     on = max((c.day for _, entry, c in known if entry is not None and c is not None), default=None)
@@ -631,7 +643,7 @@ def _compared(
     for p, entry, close in known:
         if entry is None or close is None or close.day != on:
             continue
-        if any(lot.acquired_on > on for lot in entry.lots):
+        if not _all_there(entry.lots, on):
             continue
         value += money(p.quantity * close.value)
         lots += entry.lots

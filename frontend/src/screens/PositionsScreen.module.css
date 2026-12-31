@@ -43,3 +43,16 @@
   font-size: 13px;
   color: var(--ap-text-muted);
 }
+
+.label {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .label {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ap-text-muted);
+  }
+}

@@ -38,7 +38,9 @@ from alphapulse.holdings.day_change import closes_before
 from alphapulse.ledger.accounts import create_account
 from alphapulse.ledger.rebuild import rebuild_with_dependents
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
+from alphapulse.lots.engine import FromTransaction, Lot, TransactionId
 from alphapulse.lots.store import InstrumentHolding
+from alphapulse.market_calendar import Calendar
 from alphapulse.models import CorporateAction, IndexBar, Instrument, PriceBar, ProviderStatus
 from alphapulse.models.enums import (
     AccountKind,
@@ -48,6 +50,8 @@ from alphapulse.models.enums import (
     Provider,
     Source,
 )
+from alphapulse.overview.twin import Close
+from alphapulse.positions.read import INDICES, NoVersus, Versus, versus
 from alphapulse.settings import Settings
 from alphapulse.tax.plan import PlannedSale, plan_tax
 from alphapulse.tax.rules import sync_tax_rules
@@ -59,6 +63,7 @@ HELD = 3
 THURSDAY = date(2025, 5, 29)
 FIRST_BUY, SECOND_BUY = date(2024, 1, 15), date(2024, 11, 1)
 INDEX_START = date(2023, 10, 2)
+CODES = [code for code, _ in INDICES]
 
 
 def nifty50_close(day: date) -> Decimal:
@@ -565,3 +570,33 @@ def test_the_close_before_is_found_on_a_leap_day(session: Session) -> None:
     close(session, stock, date(2028, 2, 29), "101")
     found = closes_before(session, {stock.id: date(2028, 2, 29)})
     assert found == {stock.id: (date(2028, 2, 28), Decimal(100))}
+
+
+def lot(acquired_on: date, available_from: date, cost: str) -> Lot:
+    paid = Decimal(cost)
+    return Lot(
+        origin=FromTransaction(TransactionId(1)),
+        acquired_on=acquired_on,
+        available_from=available_from,
+        original_quantity=Decimal(10),
+        remaining_quantity=Decimal(10),
+        cost=paid,
+        fees=Decimal(0),
+        remaining_cost=paid,
+        remaining_fees=Decimal(0),
+        locked_until=None,
+    )
+
+
+def test_shares_of_a_demerged_company_wait_for_a_close_from_when_they_came() -> None:
+    closes = {code: [Close(FIRST_BUY, Decimal(100)), Close(SIGNAL, Decimal(100))] for code in CODES}
+    child = lot(FIRST_BUY, MONDAY, "100")
+    found = versus([child], Decimal(200), SIGNAL, closes, Calendar.of())
+    assert all(isinstance(v, NoVersus) and "newest shares came" in v.reason for v in found)
+
+
+def test_bonus_shares_need_no_index_close_of_their_own_day() -> None:
+    closes = {code: [Close(FIRST_BUY, Decimal(100)), Close(SIGNAL, Decimal(110))] for code in CODES}
+    lots = [lot(FIRST_BUY, FIRST_BUY, "100"), lot(SECOND_BUY, SECOND_BUY, "0")]
+    found = versus(lots, Decimal(120), SIGNAL, closes, Calendar.of())
+    assert [v.excess_pct for v in found if isinstance(v, Versus)] == [Decimal("10.00")] * 2

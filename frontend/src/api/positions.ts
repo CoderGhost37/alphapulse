@@ -39,6 +39,8 @@ export function refreshAfter(read: Positions | null | undefined, now: number = D
 export function usePositions() {
   return useQuery({
     queryKey: POSITIONS,
+    // Read on every visit: an import or a confirmed split on another page changes the lots.
+    staleTime: 0,
     refetchInterval: (query) => refreshAfter(query.state.data),
     queryFn: async (): Promise<Positions | null> => {
       const { data, error, response } = await api.GET('/api/positions')

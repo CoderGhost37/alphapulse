@@ -149,6 +149,10 @@ describe('Positions', () => {
     expect(unknown.getByText('Close of 30 May 2025')).toBeInTheDocument()
     expect(unknown.getByText('Stop met at the close of 30 May 2025.')).toBeInTheDocument()
     expect(unknown.getByText('The sale waits until its young shares are long-term.')).toBeInTheDocument()
+    // Its value is not under Gain.
+    const cells = unknown.getAllByRole('cell')
+    expect(cells[3]).toHaveTextContent('₹1,200.00')
+    expect(cells[4]).toHaveTextContent('Not known')
     expect(unknown.queryByText('₹0.00')).not.toBeInTheDocument()
     // The gain, what was invested and the tax, each over the one holding it knows.
     expect(screen.getAllByText('1 of 2 holdings left out: not known.')).toHaveLength(3)
