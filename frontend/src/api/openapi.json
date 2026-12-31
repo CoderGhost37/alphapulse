@@ -16720,16 +16720,11 @@
           "quantity": {
             "title": "Quantity",
             "type": "string"
-          },
-          "unit_cost": {
-            "title": "Unit Cost",
-            "type": "string"
           }
         },
         "required": [
           "on",
-          "quantity",
-          "unit_cost"
+          "quantity"
         ],
         "title": "PositionBuyOut",
         "type": "object"
@@ -16750,11 +16745,6 @@
             ],
             "description": "Why the sale or buy waits.",
             "title": "Later"
-          },
-          "prices_session": {
-            "format": "date",
-            "title": "Prices Session",
-            "type": "string"
           },
           "rank": {
             "anyOf": [
@@ -16778,11 +16768,6 @@
               }
             ],
             "description": "How far Groww shows the order done."
-          },
-          "trade_date": {
-            "format": "date",
-            "title": "Trade Date",
-            "type": "string"
           },
           "verb": {
             "enum": [
@@ -16810,8 +16795,6 @@
         "required": [
           "verb",
           "rank",
-          "trade_date",
-          "prices_session",
           "state",
           "later",
           "why"
@@ -16834,11 +16817,6 @@
             "title": "Buys",
             "type": "array"
           },
-          "invested": {
-            "description": "Cost plus buying fees of the open lots.",
-            "title": "Invested",
-            "type": "string"
-          },
           "quantity": {
             "title": "Quantity",
             "type": "string"
@@ -16847,7 +16825,6 @@
         "required": [
           "quantity",
           "average_price",
-          "invested",
           "buys"
         ],
         "title": "PositionEntryOut",
@@ -16867,9 +16844,11 @@
             "description": "The feed's phase (`live`, `idle`, `connecting`, `backoff`, `halted`), null when no feed is alive or Redis did not answer.",
             "title": "Feed"
           },
-          "next_session": {
-            "$ref": "#/components/schemas/PositionSessionOut",
-            "description": "The session open now, or else the next."
+          "next_opens_at": {
+            "description": "When the session open now opened, or else when the next one opens.",
+            "format": "date-time",
+            "title": "Next Opens At",
+            "type": "string"
           },
           "open": {
             "description": "A session is open now, by the stored market calendar.",
@@ -16880,22 +16859,16 @@
             "title": "Redis Unreachable",
             "type": "boolean"
           },
-          "session": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PositionSessionOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Today's session, null on a holiday or weekend."
+          "trading_day": {
+            "description": "False on a holiday or weekend.",
+            "title": "Trading Day",
+            "type": "boolean"
           }
         },
         "required": [
           "open",
-          "session",
-          "next_session",
+          "trading_day",
+          "next_opens_at",
           "feed",
           "redis_unreachable"
         ],
@@ -16904,9 +16877,6 @@
       },
       "PositionOut": {
         "properties": {
-          "asset_class": {
-            "$ref": "#/components/schemas/AssetClass"
-          },
           "call": {
             "anyOf": [
               {
@@ -17091,7 +17061,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why there is no value though there is a price: a split or bonus put the count and the price on different bases.",
+            "description": "Why there is no value though there is a price: a split or bonus may have put the count and the price on different bases.",
             "title": "Unsettled"
           },
           "value": {
@@ -17117,7 +17087,6 @@
           "isin",
           "symbol",
           "name",
-          "asset_class",
           "quantity",
           "reconciliation",
           "entry",
@@ -17153,18 +17122,6 @@
             "title": "Day",
             "type": "string"
           },
-          "previous": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the day's change is from. Null when the change is not today's.",
-            "title": "Previous"
-          },
           "price": {
             "title": "Price",
             "type": "string"
@@ -17186,30 +17143,9 @@
           "basis",
           "price",
           "traded_at",
-          "day",
-          "previous"
+          "day"
         ],
         "title": "PositionPriceOut",
-        "type": "object"
-      },
-      "PositionSessionOut": {
-        "properties": {
-          "closes_at": {
-            "format": "date-time",
-            "title": "Closes At",
-            "type": "string"
-          },
-          "opens_at": {
-            "format": "date-time",
-            "title": "Opens At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "opens_at",
-          "closes_at"
-        ],
-        "title": "PositionSessionOut",
         "type": "object"
       },
       "PositionStopOut": {
@@ -17369,9 +17305,21 @@
             ],
             "title": "Invested"
           },
-          "stops_met": {
-            "title": "Stops Met",
+          "stops_left_out": {
+            "title": "Stops Left Out",
             "type": "integer"
+          },
+          "stops_met": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no holding has a stop line.",
+            "title": "Stops Met"
           },
           "tax": {
             "$ref": "#/components/schemas/PositionTaxOut",
@@ -17422,6 +17370,7 @@
           "versus",
           "versus_left_out",
           "stops_met",
+          "stops_left_out",
           "tax",
           "tax_left_out"
         ],
@@ -17531,13 +17480,13 @@
             ],
             "title": "Groww Synced At"
           },
+          "incomplete_sync": {
+            "description": "Groww's latest sync listed a holding the app could not save, so the positions and totals are not his whole book.",
+            "title": "Incomplete Sync",
+            "type": "boolean"
+          },
           "market": {
             "$ref": "#/components/schemas/PositionMarketOut"
-          },
-          "now": {
-            "format": "date-time",
-            "title": "Now",
-            "type": "string"
           },
           "positions": {
             "items": {
@@ -17574,9 +17523,9 @@
           }
         },
         "required": [
-          "now",
           "market",
           "groww_synced_at",
+          "incomplete_sync",
           "today_waiting",
           "calls_from",
           "tax_note",

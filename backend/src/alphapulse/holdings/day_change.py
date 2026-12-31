@@ -96,7 +96,7 @@ def _navs_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[d
         .where(
             NavSnapshot.scheme_id.in_(latest),
             NavSnapshot.nav_date < max(latest.values()),
-            NavSnapshot.nav_date >= earliest.replace(year=earliest.year - 1),
+            NavSnapshot.nav_date >= earliest - timedelta(days=366),
         )
         .subquery()
     )

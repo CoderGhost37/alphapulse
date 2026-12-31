@@ -4,20 +4,22 @@ Holdings. Every holding of Groww's latest sync. Its entry, the average price and
 comes from the open lots of the Groww demat, FIFO as the lot engine folds them, and only while
 the lots he has today are exactly Groww's count and add up: otherwise the entry, the gain, the
 comparison with the index and the tax are withheld with why. While a split or bonus waits to be
-confirmed, or one went ex since the sync, the count and the price are on different bases, so the
-value is withheld too. Nothing guesses a cost.
+confirmed, or one went ex after the price's day or too near the sync for Groww to have counted it
+(`picks.plan_store.basis_day`), the count and the price may be on different bases, so the value is
+withheld too. Nothing guesses a cost.
 
 Price. During a session, a quote the feed wrote for a trade of today is the price, `live` while
 the feed is live and the session open. A quote newer than the stored close outside that, as
 after the close before the day's bars arrive or while the feed is down, is the `last_trade`.
 Otherwise the price is the latest stored close. The day's change is from the quote's own
-previous close, or from the close stored before the latest one. Once today's session has opened
-an older price has no day's change, and the total adds up one session's changes only.
+previous close, or from the close of the trading day before the latest one. Once today's session
+has opened an older price has no day's change, and the total adds up one session's changes only.
 
 Index. The open lots' cost, on each lot's own buy day, in the Nifty 50 and the Nifty 500 price
 indices (`overview.twin.index_twin`), against the holding at its stored close. Both sides are at
 the close of one day, on or after the last buy, or there is no comparison: a share bought today
-waits for today's close. Dividends are in neither.
+waits for today's close, and a buy on a day whose index close is missing has none. Dividends are
+in neither.
 
 Stop. The line and the call are the stored Today day's, read and never worked again: the
 200-day average at the close the day was built from, and whether the close and the 50-day were
@@ -47,12 +49,12 @@ from alphapulse.holdings.valuation import HoldingValue, Price, latest_closes, mo
 from alphapulse.ledger.rebuild import day_text, describe
 from alphapulse.live import FeedStatus, Live, Quote, Symbol
 from alphapulse.lots.engine import NOT_BLOCKING, Lot
-from alphapulse.market_calendar import MarketSession
+from alphapulse.market_calendar import Calendar, MarketSession
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.models import Account, IndexBar, Instrument
 from alphapulse.models.enums import AssetClass, TaxTerm
 from alphapulse.overview.twin import Close, NoTwin, index_twin
-from alphapulse.picks.plan_store import split_days
+from alphapulse.picks.plan_store import basis_day, split_days, unsaved
 from alphapulse.tax.plan import AloneTax, PlannedSale, SellAllTax, sell_all_tax
 from alphapulse.tax.rules import Rule, stored_rules
 from alphapulse.upstox.market_indices import NIFTY_50
@@ -149,8 +151,6 @@ class Stop:
 class CallView:
     verb: str
     rank: int | None
-    trade_date: date
-    prices_session: date
     # How far Groww shows the order done, None without an order.
     state: rule.CallState | None
     # Why a sale or a buy waits, or why there is no call.
@@ -234,7 +234,9 @@ class Totals:
     day_change_left_out: int
     versus: tuple[Versus | NoVersus, ...]
     versus_left_out: int
-    stops_met: int
+    # None when no holding has a stop line.
+    stops_met: int | None
+    stops_left_out: int
     tax: AloneTax
     tax_left_out: int
 
@@ -244,6 +246,8 @@ class Tracker:
     now: datetime
     market: MarketNow
     synced_at: datetime | None
+    # Groww's latest sync listed a holding it could not save, so the positions are not all of them.
+    incomplete: bool
     # Why the calls are not today's, when they are not.
     today_waiting: today_store.DayWaiting | None
     calls_from: date | None
@@ -345,21 +349,31 @@ def _index_closes(session: Session, since: date, through: date) -> dict[str, lis
 
 
 def versus(
-    lots: Sequence[Lot], value: Decimal, on: date, closes: Mapping[str, Sequence[Close]]
+    lots: Sequence[Lot],
+    value: Decimal,
+    on: date,
+    closes: Mapping[str, Sequence[Close]],
+    calendar: Calendar,
 ) -> tuple[Versus | NoVersus, ...]:
     """The lots' cost in each index on each lot's buy day, against `value`, the lots at the
-    close of `on`. Overview's twin counts a buy after the last close at that close; here a buy
-    waits for a close of its own day, and the index needs one of `on` too.
+    close of `on`. Overview's twin counts a buy at the index's last close before it when its own
+    day has none; here the index needs a close of each buy's trading day, and one of `on`.
     """
     if any(lot.acquired_on > on for lot in lots):
         waits = f"It waits for the close of its last buy's day; the latest is of {day_text(on)}."
-        return tuple(NoVersus(name, waits) for _, name in INDICES)
+        return _none(waits)
     flows = [(lot.acquired_on, -(lot.remaining_cost + lot.remaining_fees)) for lot in lots]
     invested = -sum((amount for _, amount in flows), ZERO)
     found: list[Versus | NoVersus] = []
     for code, name in INDICES:
         if invested == 0:
             found.append(NoVersus(name, "The open lots cost nothing, so there is no return."))
+            continue
+        stored = {c.day for c in closes[code]}
+        gaps = [d for d, _ in flows if d not in stored and calendar.is_trading_day(d)]
+        if gaps:
+            missing = day_text(min(gaps))
+            found.append(NoVersus(name, f"No {name} close of {missing}, a buy's day, is stored."))
             continue
         twin = index_twin(flows, [c for c in closes[code] if c.day <= on], name)
         if isinstance(twin, NoTwin):
@@ -393,7 +407,7 @@ def _call(
         else:
             later = call.order.value
     why = call.why.value if isinstance(call, rule.NoCall) else None
-    view = CallView(call.verb, rank, day.trade_date, day.prices_session, order, later, why)
+    view = CallView(call.verb, rank, order, later, why)
     return view, None
 
 
@@ -436,14 +450,12 @@ def _turning(
 
 
 UNSETTLED = (
-    "A split, bonus or demerger is waiting to be confirmed or came after Groww's latest sync, so "
-    "its share count and its price may be on different bases. Confirm it in Alerts if it is "
-    "listed there."
+    "A split, bonus or demerger is waiting to be confirmed or is too recent, so its share count "
+    "and its price may be on different bases. Confirm it in Alerts if it is listed there."
 )
 
 
-def _market(session: Session, now: datetime, feed: FeedStatus | None) -> MarketNow:
-    calendar = load_calendar(session)
+def _market(calendar: Calendar, now: datetime, feed: FeedStatus | None) -> MarketNow:
     today = now.astimezone(IST).date()
     return MarketNow(
         open=calendar.is_open(now),
@@ -460,7 +472,8 @@ def track(
     feed: FeedStatus | None,
 ) -> Tracker:
     today = now.astimezone(IST).date()
-    market = _market(session, now, feed)
+    calendar = load_calendar(session)
+    market = _market(calendar, now, feed)
     live = market.open and feed is not None and isinstance(feed.phase, Live)
     book = portfolio(session, now, rates=False)
     broker = book.broker
@@ -469,8 +482,9 @@ def track(
     calls = {} if day is None else {c.stock.isin: c for c in day.calls}
 
     if broker is None:
-        none = SellAllTax({}, AloneTax(None, None), 0, None)
-        return Tracker(now, market, None, found.waiting, None, None, (), _totals((), {}, none, {}))
+        none = SellAllTax({}, AloneTax(None, None), None)
+        totals = _totals((), none, ((), 0))
+        return Tracker(now, market, None, False, found.waiting, None, None, (), totals)
     account: Account = broker.account
     held = {i: s.quantity for i, s in broker.snapshots.items() if s.quantity > 0}
     instruments = {
@@ -487,21 +501,13 @@ def track(
         i: (rows[i].reconciliation if i in rows else None) or Check(Reconciliation.NO_LOTS, q, None)
         for i, q in held.items()
     }
-    # A day's sync may come before Groww counts that day's split, so its own day is unsettled too.
-    synced_before = broker.as_of - timedelta(days=1)
-    since = min(synced_before, day.prices_session) if day is not None else synced_before
-    splits = split_days(session, held, since, today, today_store.COUNT_ACTIONS)
-    unsettled = {
-        i
-        for i in held
-        if (i in rows and rows[i].pending_actions)
-        or any(ex > synced_before for ex in splits.get(i, ()))
-    }
-    entries = {
-        i: UNSETTLED if i in unsettled else _entry(rows.get(i), checks[i], today) for i in held
-    }
     closes = latest_closes(session, held, today)
-    before = closes_before(session, {i: p.day for i, p in closes.items()})
+    # A close with a gap before it says nothing of one session's change.
+    before = {
+        i: found
+        for i, found in closes_before(session, {i: p.day for i, p in closes.items()}).items()
+        if found[0] == calendar.previous_trading_day(closes[i].day)
+    }
     opened = market.session is not None and now >= market.session.opens_at
     shown = {
         i: shown_price(
@@ -513,6 +519,20 @@ def track(
             today,
         )
         for i in held
+    }
+    priced = {i: price.day for i, price in shown.items() if price is not None}
+    basis = {i: basis_day(calendar, priced.get(i, today), broker.as_of) for i in held}
+    since = [*basis.values(), *(p.day for p in closes.values())]
+    if day is not None:
+        since.append(day.prices_session)
+    splits = split_days(session, held, min(since, default=today), today, today_store.COUNT_ACTIONS)
+
+    def acted(instrument_id: int, after: date) -> bool:
+        return any(ex > after for ex in splits.get(instrument_id, ()))
+
+    unsettled = {i for i in held if (i in rows and rows[i].pending_actions) or acted(i, basis[i])}
+    entries = {
+        i: UNSETTLED if i in unsettled else _entry(rows.get(i), checks[i], today) for i in held
     }
     first = min(
         (b.on for e in entries.values() if isinstance(e, Entry) for b in e.buys), default=today
@@ -539,17 +559,19 @@ def track(
         turning, turning_missing = None, None
         if entry is not None:
             if close is None:
-                compared = tuple(NoVersus(name, "No close is stored.") for _, name in INDICES)
+                compared = _none("No close is stored.")
+            elif acted(instrument_id, close.day):
+                compared = _none("It waits for a close after its split, bonus or demerger.")
             else:
                 at_close = money(quantity * close.value)
-                compared = versus(entry.lots, at_close, close.day, index_closes)
+                compared = versus(entry.lots, at_close, close.day, index_closes, calendar)
             turning, turning_missing = _turning(session, instrument, entry, rules, today)
         call = calls.get(instrument.isin)
         hedge = instrument.asset_class in (AssetClass.GOLD, AssetClass.SILVER)
         progress = found.progress.get(instrument.isin)
         view, call_missing = _call(call, day, hedge, None if progress is None else progress.state)
         moved = instrument_id in unsettled or (
-            day is not None and any(ex > day.prices_session for ex in splits.get(instrument_id, ()))
+            day is not None and acted(instrument_id, day.prices_session)
         )
         stop, stop_missing = _stop(call, price, day, moved)
         positions.append(
@@ -573,22 +595,29 @@ def track(
             )
         )
     positions.sort(key=lambda p: (p.value is None, -(p.value or ZERO), p.instrument.symbol or ""))
+    comparable = {i: c for i, c in closes.items() if not acted(i, c.day)}
     return Tracker(
         now=now,
         market=market,
         synced_at=broker.synced_at,
+        incomplete=unsaved(session, broker),
         today_waiting=found.waiting,
         calls_from=None if day is None else day.trade_date,
         tax_note=taxes.note,
         positions=tuple(positions),
-        totals=_totals(positions, index_closes, taxes, closes),
+        totals=_totals(positions, taxes, _compared(positions, index_closes, comparable, calendar)),
     )
+
+
+def _none(reason: str) -> tuple[NoVersus, ...]:
+    return tuple(NoVersus(name, reason) for _, name in INDICES)
 
 
 def _compared(
     positions: Sequence[Position],
     index_closes: Mapping[str, Sequence[Close]],
     closes: Mapping[int, Price],
+    calendar: Calendar,
 ) -> tuple[tuple[Versus | NoVersus, ...], int]:
     """The holdings together against each index at the newest close, and how many are left out:
     those with no known cost, no close of that day, or a buy after it.
@@ -596,7 +625,7 @@ def _compared(
     known = [(p, p.entry, closes.get(p.instrument.id)) for p in positions]
     on = max((c.day for _, entry, c in known if entry is not None and c is not None), default=None)
     if on is None:
-        return (), len(positions)
+        return _none("No holding has both a known cost and a close."), len(positions)
     value, counted = ZERO, 0
     lots: list[Lot] = []
     for p, entry, close in known:
@@ -607,14 +636,15 @@ def _compared(
         value += money(p.quantity * close.value)
         lots += entry.lots
         counted += 1
-    return (versus(lots, value, on, index_closes) if lots else ()), len(positions) - counted
+    if not lots:
+        return _none(f"No holding can be compared at the close of {day_text(on)}."), len(positions)
+    return versus(lots, value, on, index_closes, calendar), len(positions) - counted
 
 
 def _totals(
     positions: Sequence[Position],
-    index_closes: Mapping[str, Sequence[Close]],
     taxes: SellAllTax,
-    closes: Mapping[int, Price],
+    compared: tuple[tuple[Versus | NoVersus, ...], int],
 ) -> Totals:
     values = [p.value for p in positions if p.value is not None]
     gains = [(p.gain, p.entry.invested) for p in positions if p.gain is not None and p.entry]
@@ -628,7 +658,7 @@ def _totals(
     newest = max((on for on, _, _ in changes), default=None)
     counted = [(change, before) for on, change, before in changes if on == newest]
     day_change = sum((change for change, _ in counted), ZERO)
-    compared, versus_left_out = _compared(positions, index_closes, closes)
+    stops = [p.stop for p in positions if p.stop is not None]
     return Totals(
         value=sum(values, ZERO) if values else None,
         value_left_out=len(positions) - len(values),
@@ -640,9 +670,10 @@ def _totals(
         day_change_pct=_pct(day_change, sum((before for _, before in counted), ZERO)),
         day_change_of=newest,
         day_change_left_out=len(positions) - len(counted),
-        versus=compared,
-        versus_left_out=versus_left_out,
-        stops_met=sum(1 for p in positions if p.stop is not None and p.stop.met),
+        versus=compared[0],
+        versus_left_out=compared[1],
+        stops_met=sum(1 for stop in stops if stop.met) if stops else None,
+        stops_left_out=len(positions) - len(stops),
         tax=taxes.together,
         tax_left_out=len(positions) - sum(1 for p in positions if p.tax.tax is not None),
     )

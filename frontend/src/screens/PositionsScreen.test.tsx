@@ -1,29 +1,27 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CLOSED_REFRESH_MS, LIVE_REFRESH_MS, POSITIONS, refreshAfter, type Position, type Positions, type PositionTotals } from '../api/positions'
 import { renderApp } from '../test/renderApp'
 
-const SESSION = { opens_at: '2025-06-02T09:15:00+05:30', closes_at: '2025-06-02T15:30:00+05:30' }
+const OPENS = '2025-06-02T09:15:00+05:30'
 
 function position(overrides: Partial<Position> = {}): Position {
   return {
     isin: 'INE00003A013',
     symbol: 'STOCK3',
     name: 'Stock 3 Limited',
-    asset_class: 'equity',
     quantity: '10',
     reconciliation: 'reconciled',
     entry: {
       quantity: '10',
       average_price: '112.0000',
-      invested: '1120.00',
       buys: [
-        { on: '2024-01-15', quantity: '4', unit_cost: '100.00' },
-        { on: '2024-11-01', quantity: '6', unit_cost: '120.00' },
+        { on: '2024-01-15', quantity: '4' },
+        { on: '2024-11-01', quantity: '6' },
       ],
     },
     entry_missing: null,
-    price: { basis: 'live', price: '150.25', traded_at: '2025-06-02T10:01:00+05:30', day: '2025-06-02', previous: '149.00' },
+    price: { basis: 'live', price: '150.25', traded_at: '2025-06-02T10:01:00+05:30', day: '2025-06-02' },
     value: '1502.50',
     unsettled: null,
     gain: '382.50',
@@ -36,7 +34,7 @@ function position(overrides: Partial<Position> = {}): Position {
     ],
     stop: { line: '140.00', session: '2025-05-30', distance: '10.25', distance_pct: '6.82', met: false, under_now: false },
     stop_missing: null,
-    call: { verb: 'hold', rank: 12, trade_date: '2025-06-02', prices_session: '2025-05-30', state: null, later: null, why: null },
+    call: { verb: 'hold', rank: 12, state: null, later: null, why: null },
     call_missing: null,
     turning: [{ on: '2025-11-02', days: 153, quantity: '6' }],
     turning_missing: null,
@@ -60,6 +58,7 @@ function totals(overrides: Partial<PositionTotals> = {}): PositionTotals {
     versus: [],
     versus_left_out: 1,
     stops_met: 0,
+    stops_left_out: 0,
     tax: { tax: '61.00', refused: null },
     tax_left_out: 1,
     ...overrides,
@@ -70,9 +69,9 @@ const UNKNOWN = 'Groww shows 12 and the lots hold 10, so what it cost is not kno
 
 function read(overrides: Partial<Positions> = {}): Positions {
   return {
-    now: '2025-06-02T10:02:00+05:30',
-    market: { open: true, session: SESSION, next_session: SESSION, feed: 'live', redis_unreachable: false },
+    market: { open: true, trading_day: true, next_opens_at: OPENS, feed: 'live', redis_unreachable: false },
     groww_synced_at: '2025-06-02T08:52:00+05:30',
+    incomplete_sync: false,
     today_waiting: null,
     calls_from: '2025-06-02',
     tax_note: null,
@@ -85,7 +84,7 @@ function read(overrides: Partial<Positions> = {}): Positions {
         reconciliation: 'unreconciled',
         entry: null,
         entry_missing: UNKNOWN,
-        price: { basis: 'close', price: '100.00', traded_at: null, day: '2025-05-30', previous: null },
+        price: { basis: 'close', price: '100.00', traded_at: null, day: '2025-05-30' },
         value: '1200.00',
         gain: null,
         gain_pct: null,
@@ -94,7 +93,7 @@ function read(overrides: Partial<Positions> = {}): Positions {
         versus: [],
         turning: null,
         stop: { line: '110.00', session: '2025-05-30', distance: '-10.00', distance_pct: '-10.00', met: true, under_now: true },
-        call: { verb: 'sell', rank: null, trade_date: '2025-06-02', prices_session: '2025-05-30', state: null, later: 'long_term', why: null },
+        call: { verb: 'sell', rank: null, state: null, later: 'long_term', why: null },
         tax: { tax: null, refused: 'The holding is unreconciled.' },
       }),
     ],
@@ -151,14 +150,13 @@ describe('Positions', () => {
     expect(unknown.getByText('Stop met at the close of 30 May 2025.')).toBeInTheDocument()
     expect(unknown.getByText('The sale waits until its young shares are long-term.')).toBeInTheDocument()
     expect(unknown.queryByText('₹0.00')).not.toBeInTheDocument()
-    // The gain and the tax, each over the one holding it knows.
-    expect(screen.getAllByText('1 of 2 holdings left out: not known.')).toHaveLength(2)
+    // The gain, what was invested and the tax, each over the one holding it knows.
+    expect(screen.getAllByText('1 of 2 holdings left out: not known.')).toHaveLength(3)
     expect(screen.getByText('Of 2 Jun 2025. 1 of 2 holdings left out: not known.')).toBeInTheDocument()
   })
 
   it('says the market is closed on a holiday and when it opens next', async () => {
-    const monday = { opens_at: '2025-06-09T09:15:00+05:30', closes_at: '2025-06-09T15:30:00+05:30' }
-    stubApi(read({ market: { open: false, session: null, next_session: monday, feed: 'idle', redis_unreachable: false } }))
+    stubApi(read({ market: { open: false, trading_day: false, next_opens_at: '2025-06-09T09:15:00+05:30', feed: 'idle', redis_unreachable: false } }))
     renderApp('/portfolio/positions')
 
     expect(await screen.findByText('The market is closed today. Each price is its last trade or its last close. The next session opens 9 Jun 2025, 09:15 IST.')).toBeInTheDocument()
@@ -188,11 +186,35 @@ describe('Positions', () => {
   })
 })
 
+describe('Positions that are not the whole book', () => {
+  it('hides every holding once the portfolio locks, and a later failure brings none back', async () => {
+    stubApi(read())
+    const { queryClient } = renderApp('/portfolio/positions')
+    await screen.findByRole('table', { name: 'Each holding' })
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'locked' }, 423)))
+    await queryClient.refetchQueries({ queryKey: POSITIONS })
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Each holding' })).not.toBeInTheDocument())
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'down' }, 500)))
+    void queryClient.refetchQueries({ queryKey: POSITIONS })
+    expect(await screen.findByText('Your positions could not be loaded.')).toBeInTheDocument()
+    expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
+  })
+
+  it('says when Groww’s sync left a holding unsaved and when no stop line was read', async () => {
+    stubApi(read({ incomplete_sync: true, totals: totals({ stops_met: null, stops_left_out: 2 }) }))
+    renderApp('/portfolio/positions')
+    expect(await screen.findByText('Groww’s latest sync left a holding unsaved, so it is not your whole book.')).toBeInTheDocument()
+    expect(screen.getByText('2 of 2 holdings have no stop line.')).toBeInTheDocument()
+  })
+})
+
 describe('refreshAfter', () => {
   it('reads live prices every 30 seconds only while the market is open', () => {
     expect(refreshAfter(read())).toBe(LIVE_REFRESH_MS)
     const closed = read({ market: { ...read().market, open: false } })
-    const opens = Date.parse(SESSION.opens_at)
+    const opens = Date.parse(OPENS)
     expect(refreshAfter(closed, opens - 3_600_000)).toBe(CLOSED_REFRESH_MS)
     expect(refreshAfter(closed, opens - 60_000)).toBe(60_000)
     expect(refreshAfter(closed, opens + 60_000)).toBe(5_000)

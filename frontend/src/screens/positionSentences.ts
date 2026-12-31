@@ -10,6 +10,8 @@ export const WORDS = {
   description:
     'How each stock and ETF you hold has done since you bought it. The calls and stop lines are Today’s, from the last close; a live price only annotates them and never changes a call.',
   loading: 'Loading your positions.',
+  failed: 'Your positions could not be loaded.',
+  locked: 'The portfolio is locked. Unlock it to see your positions.',
   empty: 'Groww has not synced any holding yet.',
   portfolio: 'Whole portfolio',
   holdings: 'Each holding',
@@ -62,21 +64,27 @@ const STATE: Record<CallState, string | null> = {
 
 export function marketLine(read: Positions): string {
   const market = read.market
-  const next = `The next session opens ${formatIstDateTime(market.next_session.opens_at)}.`
+  const next = `The next session opens ${formatIstDateTime(market.next_opens_at)}.`
   if (market.redis_unreachable) return `Live prices could not be read, so every price is a stored close.${market.open ? '' : ` ${next}`}`
   if (market.open && market.feed === 'live') return 'The market is open. Prices are live from the feed and refresh every 30 seconds.'
   if (market.open) return 'The market is open, but the feed is not live: each price is its last trade or its last close.'
-  return `The market is ${market.session === null ? 'closed today' : 'closed'}. Each price is its last trade or its last close. ${next}`
+  return `The market is ${market.trading_day ? 'closed' : 'closed today'}. Each price is its last trade or its last close. ${next}`
 }
 
 export function syncedLine(read: Positions): string | null {
   return read.groww_synced_at === null ? null : `Groww synced ${formatIstDateTime(read.groww_synced_at)}`
 }
 
+export function incompleteLine(read: Positions): string | null {
+  return read.incomplete_sync ? waitingText('incomplete_groww_sync') : null
+}
+
 export function callsFromLine(read: Positions): string | null {
   if (read.calls_from === null) return 'No day of Today’s calls is stored yet.'
   if (read.today_waiting === null) return null
-  return `${waitingText(read.today_waiting)} The calls and stop lines are of ${formatIstDate(read.calls_from)}.`
+  // The incomplete sync has its own line.
+  const why = read.incomplete_sync && read.today_waiting === 'incomplete_groww_sync' ? '' : `${waitingText(read.today_waiting)} `
+  return `${why}The calls and stop lines are of ${formatIstDate(read.calls_from)}.`
 }
 
 export function priceLabel(price: PositionPrice): string {
@@ -145,6 +153,10 @@ export function taxLine(tax: PositionTax): string {
 /** What a total leaves out, or null when it covers every holding. */
 export function leftOutNote(count: number, total: number): string | null {
   return count === 0 ? null : `${count} of ${total} holdings left out: not known.`
+}
+
+export function stopsNote(count: number, total: number): string | null {
+  return count === 0 ? null : `${count} of ${total} holdings have no stop line.`
 }
 
 export function dayChangeNote(read: Positions): string | null {

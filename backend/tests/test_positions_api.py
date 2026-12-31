@@ -5,7 +5,7 @@ calls built on Monday 2 Jun 2025 from Friday's closes. He holds stock 3, bought 
 """
 
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
 from typing import Any
@@ -32,12 +32,22 @@ from trendcalm_seed import SIGNAL, isin, weekdays
 
 from alphapulse.api import create_app
 from alphapulse.clock import IST
+from alphapulse.daily.store import NIFTY500
 from alphapulse.holdings.broker import groww_account
 from alphapulse.holdings.day_change import closes_before
 from alphapulse.ledger.accounts import create_account
+from alphapulse.ledger.rebuild import rebuild_with_dependents
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
-from alphapulse.models import Instrument, PriceBar
-from alphapulse.models.enums import AccountKind, AssetClass, ListedAction
+from alphapulse.lots.store import InstrumentHolding
+from alphapulse.models import CorporateAction, IndexBar, Instrument, PriceBar, ProviderStatus
+from alphapulse.models.enums import (
+    AccountKind,
+    AssetClass,
+    CorporateActionType,
+    ListedAction,
+    Provider,
+    Source,
+)
 from alphapulse.settings import Settings
 from alphapulse.tax.plan import PlannedSale, plan_tax
 from alphapulse.tax.rules import sync_tax_rules
@@ -180,10 +190,9 @@ def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
     assert position["entry"] == {
         "quantity": "10",
         "average_price": "112.0000",
-        "invested": "1120.00",
         "buys": [
-            {"on": "2024-01-15", "quantity": "4", "unit_cost": "100.00"},
-            {"on": "2024-11-01", "quantity": "6", "unit_cost": "120.00"},
+            {"on": "2024-01-15", "quantity": "4"},
+            {"on": "2024-11-01", "quantity": "6"},
         ],
     }
     assert position["price"]["basis"] == "close"
@@ -302,8 +311,8 @@ def test_a_quote_no_newer_than_the_close_is_ignored_on_a_weekend(
     status(writer, Live(), saturday)
 
     body = get(saturday)
-    assert body["market"]["open"] is False and body["market"]["session"] is None
-    assert body["market"]["next_session"]["opens_at"] == "2025-06-09T09:15:00+05:30"
+    assert body["market"]["open"] is False and body["market"]["trading_day"] is False
+    assert body["market"]["next_opens_at"] == "2025-06-09T09:15:00+05:30"
     (position,) = body["positions"]
     assert position["price"]["basis"] == "close"
     assert Decimal(position["price"]["price"]) == close_of(ids, held, SIGNAL)
@@ -455,6 +464,99 @@ def test_a_finished_order_says_so(clean_ops: Engine, ids: dict[int, int], redis:
     found = get(at(MONDAY, 17))["positions"]
     position = next(p for p in found if p["isin"] == buy["stock"]["isin"])
     assert (position["call"]["verb"], position["call"]["state"]) == ("buy", "done")
+
+
+def test_a_confirmed_split_waits_for_a_price_and_a_count_from_after_it(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter, tmp_path: Path
+) -> None:
+    with Session(clean_ops) as session:
+        account = groww_account(session)
+        assert account is not None
+        session.add(
+            CorporateAction(
+                instrument_id=held,
+                type=CorporateActionType.SPLIT,
+                ex_date=MONDAY,
+                ratio_from=1,
+                ratio_to=10,
+                confirmed_at=at(MONDAY, 9),
+                source=Source.MANUAL,
+            )
+        )
+        session.flush()
+        rebuild_with_dependents(session, InstrumentHolding(account.id, held))
+        session.commit()
+    tuesday, thursday = date(2025, 6, 3), date(2025, 6, 5)
+
+    # Groww and the lots agree on 100 shares, but Friday's close is from before the split.
+    sync(clean_ops, at(tuesday, 8, 50), {held: "100"})
+    body = get(at(tuesday, 9))
+    (position,) = body["positions"]
+    assert position["reconciliation"] == "reconciled" and position["unsettled"]
+    assert (position["value"], position["gain"], position["versus"]) == (None, None, [])
+    assert position["tax"]["tax"] is None and body["totals"]["value"] is None
+
+    # A price from after the split does not settle a count Groww may not have credited yet.
+    sync(clean_ops, at(tuesday, 8, 50), {held: "10"})
+    quoted(writer, HELD, "15", "14.9", at(tuesday, 10))
+    assert get(at(tuesday, 10))["positions"][0]["value"] is None
+
+    # Two sessions on, the count and the quote are settled; the stored close still is not.
+    sync(clean_ops, at(thursday, 8, 50), {held: "100"})
+    quoted(writer, HELD, "15", "14.9", at(thursday, 10))
+    body = get(at(thursday, 10))
+    (position,) = body["positions"]
+    assert (position["value"], position["gain"]) == ("1500.00", "380.00")
+    assert [v["excess_pct"] for v in position["versus"]] == [None, None]
+    assert "after its split" in position["versus"][0]["reason"]
+    assert [v["excess_pct"] for v in body["totals"]["versus"]] == [None, None]
+    assert body["totals"]["versus_left_out"] == 1
+
+
+def test_a_buy_on_a_day_with_no_index_close_has_no_comparison(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(IndexBar).where(IndexBar.index_code == NIFTY500, IndexBar.day == SECOND_BUY)
+        )
+        session.commit()
+    built(clean_ops)
+    nifty50, nifty500 = get(at(MONDAY, 10))["positions"][0]["versus"]
+    assert nifty50["excess_pct"] is not None and nifty500["excess_pct"] is None
+    assert "a buy's day" in nifty500["reason"]
+
+
+def test_a_close_with_a_gap_before_it_has_no_day_change(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at >= datetime.combine(THURSDAY, time(), IST),
+                PriceBar.starts_at < datetime.combine(SIGNAL, time(), IST),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10"})
+    body = get(at(MONDAY, 9, 5))
+    assert body["positions"][0]["price"]["day"] == "2025-05-30"
+    assert body["positions"][0]["day_change"] is None and body["totals"]["day_change"] is None
+
+
+def test_a_sync_that_left_a_holding_unsaved_says_so(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10"})
+    assert get(at(MONDAY, 10))["incomplete_sync"] is False
+    with Session(clean_ops) as session:
+        session.get_one(ProviderStatus, Provider.GROWW).holdings = 2
+        session.commit()
+    body = get(at(MONDAY, 10))
+    assert body["incomplete_sync"] is True
+    # No day is stored, so no stop line was read.
+    assert (body["totals"]["stops_met"], body["totals"]["stops_left_out"]) == (None, 1)
 
 
 def test_the_close_before_is_found_on_a_leap_day(session: Session) -> None:

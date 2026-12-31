@@ -16,7 +16,6 @@ from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, SaleLater
 from alphapulse.daily.store import DayWaiting
 from alphapulse.holdings.broker import Reconciliation
 from alphapulse.live import FeedStatus, LiveReader, Quote, Symbol
-from alphapulse.models.enums import AssetClass
 from alphapulse.positions.read import (
     Basis,
     Entry,
@@ -46,17 +45,12 @@ def _maybe(value: Decimal | None) -> Decimal | None:
     return None if value is None else _paisa(value)
 
 
-class PositionSessionOut(BaseModel):
-    opens_at: IstDatetime
-    closes_at: IstDatetime
-
-
 class PositionMarketOut(BaseModel):
     open: bool = Field(description="A session is open now, by the stored market calendar.")
-    session: PositionSessionOut | None = Field(
-        description="Today's session, null on a holiday or weekend."
+    trading_day: bool = Field(description="False on a holiday or weekend.")
+    next_opens_at: IstDatetime = Field(
+        description="When the session open now opened, or else when the next one opens."
     )
-    next_session: PositionSessionOut = Field(description="The session open now, or else the next.")
     feed: str | None = Field(
         description="The feed's phase (`live`, `idle`, `connecting`, `backoff`, `halted`), null "
         "when no feed is alive or Redis did not answer."
@@ -73,21 +67,16 @@ class PositionPriceOut(BaseModel):
     price: Exact
     traded_at: IstDatetime | None
     day: date = Field(description="The IST session of the price.")
-    previous: Exact | None = Field(
-        description="What the day's change is from. Null when the change is not today's."
-    )
 
 
 class PositionBuyOut(BaseModel):
     on: date
     quantity: Exact
-    unit_cost: Exact
 
 
 class PositionEntryOut(BaseModel):
     quantity: Exact
     average_price: Exact = Field(description="What a share cost, before buying fees, 4 places.")
-    invested: Exact = Field(description="Cost plus buying fees of the open lots.")
     buys: list[PositionBuyOut] = Field(description="The open lots, oldest first, FIFO.")
 
 
@@ -116,8 +105,6 @@ class PositionStopOut(BaseModel):
 class PositionCallOut(BaseModel):
     verb: Literal["buy", "sell", "trim", "hold", "no_call"]
     rank: int | None = Field(description="The momentum rank on the day's Trend 20 board.")
-    trade_date: date
-    prices_session: date
     state: CallState | None = Field(description="How far Groww shows the order done.")
     later: SaleLater | BuyLater | None = Field(description="Why the sale or buy waits.")
     why: NoCallWhy | None = Field(description="Why there is no call.")
@@ -141,7 +128,6 @@ class PositionOut(BaseModel):
     isin: str
     symbol: str | None
     name: str
-    asset_class: AssetClass
     quantity: Exact = Field(description="Groww's count at its latest sync.")
     reconciliation: Reconciliation
     entry: PositionEntryOut | None
@@ -149,8 +135,8 @@ class PositionOut(BaseModel):
     price: PositionPriceOut | None
     value: Exact | None
     unsettled: str | None = Field(
-        description="Why there is no value though there is a price: a split or bonus put the "
-        "count and the price on different bases."
+        description="Why there is no value though there is a price: a split or bonus may have "
+        "put the count and the price on different bases."
     )
     gain: Exact | None
     gain_pct: Exact | None
@@ -187,7 +173,8 @@ class PositionTotalsOut(BaseModel):
     day_change_left_out: int
     versus: list[PositionVersusOut]
     versus_left_out: int
-    stops_met: int
+    stops_met: int | None = Field(description="Null when no holding has a stop line.")
+    stops_left_out: int
     tax: PositionTaxOut = Field(
         description="Selling every holding today, worked together, so the yearly exemption is "
         "used once."
@@ -196,9 +183,12 @@ class PositionTotalsOut(BaseModel):
 
 
 class PositionsOut(BaseModel):
-    now: IstDatetime
     market: PositionMarketOut
     groww_synced_at: IstDatetime | None
+    incomplete_sync: bool = Field(
+        description="Groww's latest sync listed a holding the app could not save, so the positions "
+        "and totals are not his whole book."
+    )
     today_waiting: DayWaiting | None = Field(
         description="Why Today's calls are not today's. The calls shown are then from `calls_from`."
     )
@@ -229,11 +219,7 @@ def _entry(entry: Entry | None) -> PositionEntryOut | None:
     return PositionEntryOut(
         quantity=entry.quantity.normalize(),
         average_price=entry.average_price,
-        invested=_paisa(entry.invested),
-        buys=[
-            PositionBuyOut(on=b.on, quantity=b.quantity.normalize(), unit_cost=_paisa(b.unit_cost))
-            for b in entry.buys
-        ],
+        buys=[PositionBuyOut(on=b.on, quantity=b.quantity.normalize()) for b in entry.buys],
     )
 
 
@@ -255,7 +241,6 @@ def _position(p: Position) -> PositionOut:
         isin=p.instrument.isin,
         symbol=p.instrument.symbol,
         name=p.instrument.name,
-        asset_class=p.instrument.asset_class,
         quantity=p.quantity.normalize(),
         reconciliation=p.reconciliation.status,
         entry=_entry(p.entry),
@@ -302,6 +287,7 @@ def _totals(totals: Totals) -> PositionTotalsOut:
         versus=_versus(totals.versus),
         versus_left_out=totals.versus_left_out,
         stops_met=totals.stops_met,
+        stops_left_out=totals.stops_left_out,
         tax=_tax(totals.tax),
         tax_left_out=totals.tax_left_out,
     )
@@ -327,21 +313,15 @@ def get_positions(request: Request, db: Db, now: Now) -> PositionsOut:
     found = track(db, now, quotes, feed)
     market = found.market
     return PositionsOut(
-        now=found.now,
         market=PositionMarketOut(
             open=market.open,
-            session=None
-            if market.session is None
-            else PositionSessionOut(
-                opens_at=market.session.opens_at, closes_at=market.session.closes_at
-            ),
-            next_session=PositionSessionOut(
-                opens_at=market.next_session.opens_at, closes_at=market.next_session.closes_at
-            ),
+            trading_day=market.session is not None,
+            next_opens_at=market.next_session.opens_at,
             feed=market.feed,
             redis_unreachable=unreachable,
         ),
         groww_synced_at=found.synced_at,
+        incomplete_sync=found.incomplete,
         today_waiting=found.today_waiting,
         calls_from=found.calls_from,
         tax_note=found.tax_note,

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from './client'
+import { PORTFOLIO_LOCKED, api } from './client'
 import type { components } from './schema'
 
 type Schemas = components['schemas']
@@ -25,20 +25,25 @@ export const CLOSED_REFRESH_MS = 5 * 60_000
 const SOONEST_MS = 5_000
 
 /** How long until the next read: 30 seconds while the market is open, else 5 minutes, or the open when that is sooner. */
-export function refreshAfter(read: Positions | undefined, now: number = Date.now()): number {
-  if (read === undefined) return CLOSED_REFRESH_MS
+export function refreshAfter(read: Positions | null | undefined, now: number = Date.now()): number {
+  if (read == null) return CLOSED_REFRESH_MS
   if (read.market.open) return LIVE_REFRESH_MS
-  const opens = Date.parse(read.market.next_session.opens_at) - now
+  const opens = Date.parse(read.market.next_opens_at) - now
   return Math.max(SOONEST_MS, Math.min(CLOSED_REFRESH_MS, opens))
 }
 
+/**
+ * The data is null while the portfolio is locked: an unlock can end with the page open, and a null
+ * reading replaces the cached holdings, so none stay on screen or come back on a later failure.
+ */
 export function usePositions() {
   return useQuery({
     queryKey: POSITIONS,
     refetchInterval: (query) => refreshAfter(query.state.data),
-    queryFn: async (): Promise<Positions> => {
+    queryFn: async (): Promise<Positions | null> => {
       const { data, error, response } = await api.GET('/api/positions')
-      if (error || !response.ok || !data) throw new Error('Your positions could not be loaded.')
+      if (response.status === PORTFOLIO_LOCKED) return null
+      if (error || !response.ok || !data) throw new Error(`GET /api/positions answered ${response.status}`)
       return data
     },
   })

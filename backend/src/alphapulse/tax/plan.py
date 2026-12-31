@@ -239,7 +239,6 @@ class SellAllTax:
     alone: dict[int, AloneTax]
     # The estimable sales worked together, so the yearly exemption is used once.
     together: AloneTax
-    unestimated: int
     # Why the profile's figures are left out, when it is for another year.
     note: str | None
 
@@ -272,7 +271,7 @@ def sell_all_tax(
     together, note = worked([item for sold in items.values() for item in sold])
     if not items:
         together = AloneTax(None, "No sale has a tax estimate, so there is no total.")
-    return SellAllTax(alone, together, len(sales) - len(items), note)
+    return SellAllTax(alone, together, note)
 
 
 def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], on: date) -> PlanTax:

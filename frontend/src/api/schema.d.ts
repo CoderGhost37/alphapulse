@@ -9831,8 +9831,6 @@ export interface components {
             on: string;
             /** Quantity */
             quantity: string;
-            /** Unit Cost */
-            unit_cost: string;
         };
         /** PositionCallOut */
         PositionCallOut: {
@@ -9842,22 +9840,12 @@ export interface components {
              */
             later: components["schemas"]["SaleLater"] | components["schemas"]["BuyLater"] | null;
             /**
-             * Prices Session
-             * Format: date
-             */
-            prices_session: string;
-            /**
              * Rank
              * @description The momentum rank on the day's Trend 20 board.
              */
             rank: number | null;
             /** @description How far Groww shows the order done. */
             state: components["schemas"]["CallState"] | null;
-            /**
-             * Trade Date
-             * Format: date
-             */
-            trade_date: string;
             /**
              * Verb
              * @enum {string}
@@ -9878,11 +9866,6 @@ export interface components {
              * @description The open lots, oldest first, FIFO.
              */
             buys: components["schemas"]["PositionBuyOut"][];
-            /**
-             * Invested
-             * @description Cost plus buying fees of the open lots.
-             */
-            invested: string;
             /** Quantity */
             quantity: string;
         };
@@ -9893,8 +9876,12 @@ export interface components {
              * @description The feed's phase (`live`, `idle`, `connecting`, `backoff`, `halted`), null when no feed is alive or Redis did not answer.
              */
             feed: string | null;
-            /** @description The session open now, or else the next. */
-            next_session: components["schemas"]["PositionSessionOut"];
+            /**
+             * Next Opens At
+             * Format: date-time
+             * @description When the session open now opened, or else when the next one opens.
+             */
+            next_opens_at: string;
             /**
              * Open
              * @description A session is open now, by the stored market calendar.
@@ -9902,12 +9889,14 @@ export interface components {
             open: boolean;
             /** Redis Unreachable */
             redis_unreachable: boolean;
-            /** @description Today's session, null on a holiday or weekend. */
-            session: components["schemas"]["PositionSessionOut"] | null;
+            /**
+             * Trading Day
+             * @description False on a holiday or weekend.
+             */
+            trading_day: boolean;
         };
         /** PositionOut */
         PositionOut: {
-            asset_class: components["schemas"]["AssetClass"];
             call: components["schemas"]["PositionCallOut"] | null;
             /** Call Missing */
             call_missing: string | null;
@@ -9954,7 +9943,7 @@ export interface components {
             turning_missing: string | null;
             /**
              * Unsettled
-             * @description Why there is no value though there is a price: a split or bonus put the count and the price on different bases.
+             * @description Why there is no value though there is a price: a split or bonus may have put the count and the price on different bases.
              */
             unsettled: string | null;
             /** Value */
@@ -9972,28 +9961,10 @@ export interface components {
              * @description The IST session of the price.
              */
             day: string;
-            /**
-             * Previous
-             * @description What the day's change is from. Null when the change is not today's.
-             */
-            previous: string | null;
             /** Price */
             price: string;
             /** Traded At */
             traded_at: string | null;
-        };
-        /** PositionSessionOut */
-        PositionSessionOut: {
-            /**
-             * Closes At
-             * Format: date-time
-             */
-            closes_at: string;
-            /**
-             * Opens At
-             * Format: date-time
-             */
-            opens_at: string;
         };
         /** PositionStopOut */
         PositionStopOut: {
@@ -10065,8 +10036,13 @@ export interface components {
             gain_pct: string | null;
             /** Invested */
             invested: string | null;
-            /** Stops Met */
-            stops_met: number;
+            /** Stops Left Out */
+            stops_left_out: number;
+            /**
+             * Stops Met
+             * @description Null when no holding has a stop line.
+             */
+            stops_met: number | null;
             /** @description Selling every holding today, worked together, so the yearly exemption is used once. */
             tax: components["schemas"]["PositionTaxOut"];
             /** Tax Left Out */
@@ -10116,12 +10092,12 @@ export interface components {
             calls_from: string | null;
             /** Groww Synced At */
             groww_synced_at: string | null;
-            market: components["schemas"]["PositionMarketOut"];
             /**
-             * Now
-             * Format: date-time
+             * Incomplete Sync
+             * @description Groww's latest sync listed a holding the app could not save, so the positions and totals are not his whole book.
              */
-            now: string;
+            incomplete_sync: boolean;
+            market: components["schemas"]["PositionMarketOut"];
             /** Positions */
             positions: components["schemas"]["PositionOut"][];
             /**

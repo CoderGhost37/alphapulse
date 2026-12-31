@@ -20,6 +20,7 @@ import {
   callNote,
   callsFromLine,
   dayChangeNote,
+  incompleteLine,
   leftOutNote,
   longTermLine,
   marketLine,
@@ -27,6 +28,7 @@ import {
   sharesLine,
   stopLine,
   stopNote,
+  stopsNote,
   syncedLine,
   taxLine,
   versusNote,
@@ -210,7 +212,12 @@ function Totals({ read }: { read: Positions }) {
             {leftOut(totals.gain_left_out)}
           </Lines>
         </Figure>
-        <Figure label={WORDS.invested}>{totals.invested === null ? WORDS.notKnown : formatInr(totals.invested)}</Figure>
+        <Figure label={WORDS.invested}>
+          <Lines>
+            <span>{totals.invested === null ? WORDS.notKnown : formatInr(totals.invested)}</span>
+            {leftOut(totals.gain_left_out)}
+          </Lines>
+        </Figure>
         <Figure label={WORDS.dayChange}>
           <Lines>
             {totals.day_change === null ? <span>{WORDS.none}</span> : <Change kind="inr" value={totals.day_change} />}
@@ -235,15 +242,20 @@ function Totals({ read }: { read: Positions }) {
             <Note>{read.tax_note}</Note>
           </Lines>
         </Figure>
-        <Figure label={WORDS.stopsMet}>{totals.stops_met}</Figure>
+        <Figure label={WORDS.stopsMet}>
+          <Lines>
+            <span>{totals.stops_met ?? WORDS.notKnown}</span>
+            <Note>{stopsNote(totals.stops_left_out, positions.length)}</Note>
+          </Lines>
+        </Figure>
       </dl>
     </Card>
   )
 }
 
 function Read({ read }: { read: Positions }) {
-  const meta = [marketLine(read), syncedLine(read), callsFromLine(read)].filter((line) => line !== null)
-  if (read.positions.length === 0) return <EmptyState icon={Briefcase} title={WORDS.empty} />
+  const meta = [marketLine(read), syncedLine(read), incompleteLine(read), callsFromLine(read)].filter((line) => line !== null)
+  if (read.positions.length === 0 && !read.incomplete_sync) return <EmptyState icon={Briefcase} title={WORDS.empty} />
   return (
     <>
       <div className={styles.meta}>
@@ -260,12 +272,13 @@ function Read({ read }: { read: Positions }) {
 }
 
 export function PositionsScreen() {
-  const { data, isPending, isError, error, isFetching, refetch } = usePositions()
+  const { data, isPending, isError, isFetching, refetch } = usePositions()
   return (
     <Page>
       <PageHeader title={WORDS.page} description={WORDS.description} />
       {isPending && <LoadingSkeleton shapes={['summary', 'table']}>{WORDS.loading}</LoadingSkeleton>}
-      {isError && <LoadFailed message={error.message} onRetry={() => void refetch()} retrying={isFetching} />}
+      {isError && <LoadFailed message={WORDS.failed} onRetry={() => void refetch()} retrying={isFetching} />}
+      {data === null && !isError && <LoadFailed message={WORDS.locked} onRetry={() => void refetch()} retrying={isFetching} />}
       {data && <Read read={data} />}
     </Page>
   )
