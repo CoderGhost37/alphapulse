@@ -65,6 +65,7 @@ class Route(StrEnum):
     NEWS = "news"
     FII_FLOWS = "fii_flows"
     DII_FLOWS = "dii_flows"
+    FULL_QUOTES = "full_quotes"
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,8 @@ FUNDAMENTALS_BUCKET = "fundamentals"
 NEWS_KEYS_PER_CALL = 30
 NEWS_PAGE_SIZE = 100
 NEWS_MAX_PAGE = 100
+# Upstox refuses a 501st key with UDAPI100042. A request counts once, however many it names.
+QUOTE_KEYS_PER_CALL = 500
 _EQUITY_KEY = r"NSE_EQ\|IN[A-Z0-9]{10}"
 FLOWS_BUCKET = "market_flows"
 CASH_SEGMENT = "NSE_EQ|CASH"
@@ -149,6 +152,15 @@ ROUTES: Mapping[Route, RouteSpec] = {
             rf"category=instrument_keys&instrument_keys={_EQUITY_KEY}(,{_EQUITY_KEY})"
             rf"{{0,{NEWS_KEYS_PER_CALL - 1}}}&page_number=([1-9]|[1-9][0-9]|100)"
             rf"&page_size={NEWS_PAGE_SIZE}"
+        ),
+    ),
+    # Matched as sent, like NEWS.
+    Route.FULL_QUOTES: RouteSpec(
+        API_HOST,
+        re.compile(r"/v2/market-quote/quotes"),
+        frozenset(),
+        query_pattern=re.compile(
+            rf"instrument_key={_EQUITY_KEY}(,{_EQUITY_KEY}){{0,{QUOTE_KEYS_PER_CALL - 1}}}"
         ),
     ),
     # FII and DII may count as one Upstox API, so they share a bucket.
@@ -274,6 +286,25 @@ def _price(value: object) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, Decimal | int):
         raise ValueError(f"price {value!r} is not a number")
     return Decimal(value)
+
+
+@dataclass(frozen=True)
+class CircuitLimits:
+    """The lowest and highest price the exchange lets a share trade at now."""
+
+    lower: Decimal
+    upper: Decimal
+
+
+def _circuit_limits(entry: object) -> tuple[str, CircuitLimits] | None:
+    """A quote's instrument key and its limits, or None when it states no usable pair."""
+    if not isinstance(entry, dict) or not isinstance(key := entry.get("instrument_token"), str):
+        raise ValueError(f"{entry!r} has no instrument_token")
+    lower, upper = entry.get("lower_circuit_limit"), entry.get("upper_circuit_limit")
+    if lower is None or upper is None:
+        return None
+    limits = CircuitLimits(_price(lower), _price(upper))
+    return (key, limits) if 0 < limits.lower < limits.upper else None
 
 
 def _volume(value: object) -> int:
@@ -518,6 +549,23 @@ class UpstoxClient:
         except ValueError as error:
             raise UpstoxResponseError(f"GET /v2/news sent bad news: {error}") from error
 
+    def circuit_limits(self, isins: Sequence[str]) -> dict[str, CircuitLimits]:
+        """Today's circuit limits of up to 500 NSE shares and ETFs, by ISIN, in one request. A
+        name Upstox sends no quote or no limits for is left out.
+        """
+        if not 1 <= len(isins) <= QUOTE_KEYS_PER_CALL:
+            raise ValueError(f"quotes take 1 to {QUOTE_KEYS_PER_CALL} names, not {len(isins)}")
+        asked = {EquityKey(isin).wire(): isin for isin in isins}
+        data = self._data(f"/v2/market-quote/quotes?instrument_key={','.join(asked)}")
+        try:
+            # The map's own keys are `NSE_EQ:SYMBOL`; the instrument key is in the quote.
+            found = [_circuit_limits(entry) for entry in data.values()]
+        except ValueError as error:
+            raise UpstoxResponseError(
+                f"GET /v2/market-quote/quotes sent a bad quote: {error}"
+            ) from error
+        return {asked[key]: limits for key, limits in filter(None, found) if key in asked}
+
     def market_flows(
         self, participant: FlowParticipant, through: date | None = None
     ) -> FlowResponse:
@@ -608,13 +656,14 @@ def open_client(
     transport: httpx2.BaseTransport | None = None,
     limiter: RateLimiter | None = None,
     clock: Clock = utc_now,
+    timeout: float = 60.0,
 ) -> Iterator[UpstoxClient]:
     login = _login(settings.upstox_analytics_token_file)
     guard = _GuardedTransport(
         transport or httpx2.HTTPTransport(), login, limiter or PROCESS_LIMITER, clock
     )
     with httpx2.Client(
-        transport=guard, headers={"User-Agent": USER_AGENT}, timeout=60.0, follow_redirects=False
+        transport=guard, headers={"User-Agent": USER_AGENT}, timeout=timeout, follow_redirects=False
     ) as http:
         expires = login.expires_at if isinstance(login, AnalyticsLogin) else None
         yield UpstoxClient(http, expires)

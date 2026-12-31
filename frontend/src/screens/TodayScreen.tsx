@@ -1,6 +1,6 @@
 import { CalendarDays, Clock, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useLive } from '../api/live'
+import { useLiveView, type LiveView } from '../api/live'
 import { useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodayHold, type TodayMarket, type TodaySale } from '../api/today'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -9,8 +9,10 @@ import { LoadFailed } from '../components/LoadFailed'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Page } from '../components/Page'
 import { Input } from '../components/ui/input'
-import { isStale, shownLabel, type Shown } from '../lib/shownPrice'
-import { formatInr, formatIstWeekdayDate, formatRupees } from '../lib/format'
+import { liveAlerts } from '../lib/liveAlerts'
+import { isStale, priceLabel, type Shown } from '../lib/shownPrice'
+import { type ChangeBetween, formatInr, formatIstWeekdayDate, formatRupees } from '../lib/format'
+import { LiveAlertsCard } from './LiveAlertsCard'
 import {
   REGIME,
   SALES_ABOUT,
@@ -21,7 +23,13 @@ import {
   buyVerdict,
   buysNowLine,
   priceNow,
-  verdictLine,
+  VERDICT,
+  holdWorthNow,
+  sinceClose,
+  sinceCloseAbout,
+  sinceCloseWords,
+  verdictAbout,
+  watchedNames,
   allocate,
   allottedAmount,
   allottedLine,
@@ -89,7 +97,6 @@ import {
   placeWhen,
   saleWhen,
   sellPriceLine,
-  sellPriceShort,
   sellWhen,
   stopAbout,
   stopLossAmount,
@@ -151,10 +158,14 @@ function onResize(listener: () => void): () => void {
 /** How many buys show before "Show N more". */
 const SHOWN_BUYS: Record<Layout, number> = { phone: 2, medium: 8, wide: 8 }
 
-/** The price of a call's stock now, and whether a buy can go in at it. */
+/** What the feed says of a call now. None of it changes the call. */
 interface Now {
-  price: (call: TodaySale | TodayBuy) => Shown
+  view: LiveView
+  price: (call: TodaySale | TodayBuy | TodayHold) => Shown
   verdict: (call: TodayBuy) => Verdict | null
+  /** How far the price is from the close the call was made at, null when that says nothing. */
+  move: (call: TodaySale | TodayBuy) => ChangeBetween | null
+  worth: (call: TodayHold) => string | null
 }
 
 /** What a row needs to select its call and, on a narrow screen, to open the detail under itself. */
@@ -167,10 +178,13 @@ interface Picker {
 
 function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waiting: DayWaiting | null; stale: boolean }) {
   const layout = useSyncExternalStore(onResize, layoutNow)
-  const live = useLive()
+  const view = useLiveView(read.opens_at !== null && read.closes_at !== null ? { opens_at: read.opens_at, closes_at: read.closes_at } : null)
   const now: Now = {
-    price: (call) => priceNow(call, day, live),
-    verdict: (call) => buyVerdict(call, priceNow(call, day, live), live, stale),
+    view,
+    price: (call) => priceNow(call, day, view),
+    verdict: (call) => buyVerdict(call, priceNow(call, day, view), view, stale),
+    move: (call) => sinceClose(call, priceNow(call, day, view), view, stale),
+    worth: (call) => holdWorthNow(call, priceNow(call, day, view), view, stale),
   }
   const desk = deskOf(day)
   const picks: Pickable[] = [...desk.buys, ...desk.orders, ...desk.paced, ...desk.young, ...desk.holds]
@@ -203,7 +217,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
   const taken = slotsTakenLine(day)
   const closing = !stale || closedToday(read) ? closingLine(read) : null
   const waitingSales = <SalesWaiting desk={desk} day={day} picker={picker} folded={phone} />
-  const hold = <Holds desk={desk} day={day} picker={picker} folded={phone} />
+  const hold = <Holds desk={desk} day={day} now={now} picker={picker} folded={phone} />
   const how = (
     <details className={styles.fold}>
       <summary className={styles.foldSummary}>{WORDS.howItWorks}</summary>
@@ -231,6 +245,8 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
       </header>
 
       {day.market !== null && <MarketStrip market={day.market} />}
+
+      <LiveAlertsCard alerts={liveAlerts(watchedNames(day), view)} />
 
       <dl className={styles.summary}>
         <div>
@@ -336,9 +352,10 @@ function Sales({ desk, day, now, when, stale, picker }: { desk: Desk; day: Today
                   <TaxNote text={saleTaxShort(call)} />
                 </span>{' '}
                 <span className={styles.num}>
-                  {amountLine(call, now.price(call).price)} <span className={styles.sub}>{sellPriceShort(now.price(call))}</span>
+                  {amountLine(call)} <span className={styles.sub}>{WORDS.atClose}</span>
                 </span>{' '}
-                <span className={styles[call.progress?.state ?? 'open']}>{STATUS[call.progress?.state ?? 'open']}</span>
+                <span className={styles[call.progress?.state ?? 'open']}>{STATUS[call.progress?.state ?? 'open']}</span>{' '}
+                <PriceNow call={call} now={now} />
               </Row>
             ))}
           </ul>
@@ -479,21 +496,35 @@ function Buys({ desk, day, now, when, picker, shown, cash }: { desk: Desk; day: 
   )
 }
 
-/** A buy's price now, when it traded, and whether it can go in at that. */
-function PriceNow({ call, now }: { call: TodayBuy; now: Now }) {
+/** A call's price now, how far it is from the close the call used, when it traded, and for a buy whether it is within the limit. */
+function PriceNow({ call, now }: { call: TodaySale | TodayBuy; now: Now }) {
   const shown = now.price(call)
-  const verdict = now.verdict(call)
+  const verdict = call.verb === 'buy' ? now.verdict(call) : null
+  const move = now.move(call)
   return (
     <span className={styles.now}>
       <span className="tabular">{formatInr(shown.price)}</span>
-      {shown.kind === 'live' && ' now'}
+      {shown.kind === 'live' && now.view.open && ` ${WORDS.live}`}
+      {move !== null && (
+        <>
+          {' '}
+          <Change kind="inr" value={move.diff} />
+          {move.percent !== null && (
+            <>
+              {' '}
+              (<Change kind="percent" value={move.percent} decimals={1} />)
+            </>
+          )}{' '}
+          {sinceCloseWords(call)}
+        </>
+      )}
       {verdict !== null && (
         <>
           {' '}
-          <b className={verdict === 'buy' ? styles.canBuy : styles.mustWait}>{verdictLine(call, shown, verdict)}</b>
+          <b className={verdict === 'within' ? styles.canBuy : styles.mustWait}>{VERDICT[verdict]}</b>
         </>
       )}{' '}
-      <span className={isStale(shown) ? styles.mustWait : styles.muted}>{shownLabel(shown)}</span>
+      <span className={isStale(shown) ? styles.mustWait : styles.muted}>{priceLabel(shown, now.view)}</span>
     </span>
   )
 }
@@ -544,7 +575,7 @@ function MarketStrip({ market }: { market: TodayMarket }) {
   )
 }
 
-function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picker: Picker; folded: boolean }) {
+function Holds({ desk, day, now, picker, folded }: { desk: Desk; day: TodayDay; now: Now; picker: Picker; folded: boolean }) {
   const { holds } = desk
   const others = otherLines(day)
   if (holds.length === 0 && others.length === 0) return null
@@ -555,7 +586,7 @@ function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picke
           {holds.map((call) => (
             <Row key={call.stock.isin} call={call} picker={picker} className={styles.holdRow}>
               <span className={styles.symbol}>{call.stock.symbol}</span>{' '}
-              <span className={`${styles.num} tabular`}>{formatRupees(call.value)}</span>{' '}
+              <HoldWorth call={call} now={now} />{' '}
               <span className={`${styles.num} tabular`}>
                 {WORDS.stop} {formatRupees(call.facts.exit_line)} <span className={styles.sub}>{exitShort(call)}</span>
               </span>{' '}
@@ -583,9 +614,20 @@ function Holds({ desk, day, picker, folded }: { desk: Desk; day: TodayDay; picke
       <h2 id="hold" className={styles.holdTitle}>
         {WORDS.hold} <span className={styles.count}>{holds.length}</span>
       </h2>
-      {holds.length > 0 && <span className={`${styles.holdValue} tabular`}>{formatRupees(holdsValue(holds))}</span>}
+      {holds.length > 0 && <span className={`${styles.holdValue} tabular`}>{formatRupees(holdsValue(holds.map((h) => now.worth(h) ?? h.value)))}</span>}
       {body}
     </section>
+  )
+}
+
+/** A hold's worth: at the price now when there is one, else at the last close. */
+function HoldWorth({ call, now }: { call: TodayHold; now: Now }) {
+  const worth = now.worth(call)
+  return (
+    <span className={`${styles.num} tabular`}>
+      {formatRupees(worth ?? call.value)}
+      {worth !== null && <span className={styles.sub}> {now.view.open && now.price(call).kind === 'live' ? WORDS.live : WORDS.lastTrade}</span>}
+    </span>
   )
 }
 
@@ -635,7 +677,7 @@ function Detail({ call, day, now, closesAt, stale, allocation, onClose }: { call
           </p>
           {call.order !== null && (
             <p className={styles.muted}>
-              {orderLine(call, stale)} · {amountLine(call, now.price(call).price)}
+              {orderLine(call, stale)} · {amountLine(call)}{call.verb === 'buy' ? '' : ` ${WORDS.atClose}`}
             </p>
           )}
           {call.progress?.state === 'done' && <p className={styles.state}>{WORDS.done}</p>}
@@ -654,7 +696,10 @@ function Detail({ call, day, now, closesAt, stale, allocation, onClose }: { call
             </div>
             <div>
               <dt>{WORDS.sellPrice}</dt>
-              <dd>{sellPriceLine(now.price(call))}</dd>
+              <dd>
+                {sellPriceLine(now.price(call), now.view)}
+                {now.move(call) !== null && <span className={styles.sub}>{sinceCloseAbout(call)}</span>}
+              </dd>
             </div>
           </dl>
         </div>
@@ -684,7 +729,11 @@ function Levels({ call, day, now, closesAt, stale, allotted }: { call: TodayBuy 
     lines.push({ label: WORDS.limit, text: limitLine(call, stale) })
     const shown = now.price(call)
     const verdict = now.verdict(call)
-    lines.push({ label: WORDS.priceNow, text: `${formatInr(shown.price)} (${shownLabel(shown)}).${verdict === null ? '' : ` ${verdictLine(call, shown, verdict)}.`}` })
+    lines.push({
+      label: WORDS.priceNow,
+      text: `${formatInr(shown.price)} (${priceLabel(shown, now.view)}).${verdict === null ? '' : ` ${verdictAbout(call, verdict)}`}`,
+      note: now.move(call) === null ? undefined : sinceCloseAbout(call),
+    })
     const size = sizeLine(call)
     if (size !== null) lines.push({ label: WORDS.amount, text: size })
     if (allotted !== null) lines.push({ label: WORDS.cash, text: `${allottedLine(allotted)}, ${allottedAmount(allotted)}` })

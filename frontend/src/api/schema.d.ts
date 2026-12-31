@@ -10311,6 +10311,11 @@ export interface components {
         /** QuoteOut */
         QuoteOut: {
             /**
+             * Circuit
+             * @description The circuit limit the price is at, by limits read that day. Null when it is at neither, or when they are not known.
+             */
+            circuit: ("upper" | "lower") | null;
+            /**
              * Previous Close
              * @description The close the 1-day change is from.
              */
@@ -13642,13 +13647,23 @@ export interface components {
         };
         /** TodayHedgeOut */
         TodayHedgeOut: {
+            /**
+             * Close
+             * @description Null without a close of the prices session.
+             */
+            close: string | null;
+            /** Isin */
+            isin: string;
             /** Name */
             name: string;
             /** Quantity */
             quantity: string;
             /** Symbol */
             symbol: string;
-            /** Value */
+            /**
+             * Value
+             * @description Null when `close` is.
+             */
             value: string | null;
         };
         /** TodayHoldOut */
@@ -13761,6 +13776,11 @@ export interface components {
             day: components["schemas"]["TodayDayOut"] | null;
             /** Groww Synced At */
             groww_synced_at: string | null;
+            /**
+             * Opens At
+             * @description When today's session opens, by the stored market calendar. Null on a day with no session.
+             */
+            opens_at: string | null;
             /** @description Why today's calls are not built; null when `day` is today's. */
             waiting: components["schemas"]["DayWaiting"] | null;
         };

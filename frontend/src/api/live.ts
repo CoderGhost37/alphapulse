@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { shownPrice, type Shown, type StoredClose } from '../lib/shownPrice'
 import { api } from './client'
 import type { components } from './schema'
@@ -27,6 +27,9 @@ let source: EventSource | null = null
 let retry: ReturnType<typeof setTimeout> | null = null
 // Failed connects since the last snapshot.
 let failures = 0
+// When the stream last sent anything, and when it was last opened, in epoch milliseconds.
+let heardAt = 0
+let openedAt = 0
 const listeners = new Set<() => void>()
 
 function publish(next: LiveState) {
@@ -35,6 +38,7 @@ function publish(next: LiveState) {
 }
 
 function apply(event: LiveEvent) {
+  heardAt = Date.now()
   switch (event.type) {
     case 'snapshot':
       failures = 0
@@ -76,6 +80,7 @@ function connect() {
     void api.GET('/api/feed').catch(() => undefined)
   }
   source = opened
+  openedAt = Date.now()
 }
 
 function onVisibility() {
@@ -108,9 +113,70 @@ export function useLiveQuote(symbol: LiveSymbol): LiveQuote | null {
   return useSyncExternalStore(subscribe, () => state.quotes[symbol] ?? null)
 }
 
-/** Every quote with the feed's state, for a screen that reads many names. Re-renders on each change. */
-export function useLive(): LiveState {
-  return useSyncExternalStore(subscribe, () => state)
+/** One day's trading hours, from the stored market calendar. */
+export interface Session {
+  opens_at: string
+  closes_at: string
+}
+
+/** What a screen of many names reads: the quotes and the feed's state, both as of `now`. */
+export interface LiveView extends LiveState {
+  /** Epoch milliseconds. Judge a trade's age by this, not by when the trade arrived. */
+  now: number
+  /** Whether the market is open at `now`, by the stored calendar. */
+  open: boolean
+}
+
+/** How often a screen of many names takes new prices. A change of the feed's state is taken at once. */
+export const SAMPLE_MS = 2_500
+/** While the market is open a live feed sends the indices every second, so this long without a word means the connection hangs. */
+const SILENT_MS = 30_000
+const REOPEN_MS = 60_000
+
+function isOpen(session: Session | null, now: number): boolean {
+  return session !== null && Date.parse(session.opens_at) <= now && now < Date.parse(session.closes_at)
+}
+
+function look(session: Session | null): LiveView {
+  const now = Date.now()
+  const open = isOpen(session, now)
+  const silent = session !== null && open && state.feed?.health === 'live' && now - Math.max(heardAt, Date.parse(session.opens_at)) > SILENT_MS
+  return { quotes: state.quotes, feed: silent ? null : state.feed, now, open }
+}
+
+/** A browser never reports a connection that hangs without closing, so one that `look` found silent is opened again. */
+function revive(view: LiveView) {
+  if (view.feed !== null || state.feed?.health !== 'live' || source === null || view.now - openedAt <= REOPEN_MS) return
+  disconnect()
+  connect()
+}
+
+/** Every quote with the feed's state and the time, looked at again every `SAMPLE_MS` whether or not anything arrived. */
+export function useLiveView(session: Session | null): LiveView {
+  const opens = session?.opens_at ?? null
+  const closes = session?.closes_at ?? null
+  const [view, setView] = useState<LiveView>(() => look(session))
+  useEffect(() => {
+    const hours = opens === null || closes === null ? null : { opens_at: opens, closes_at: closes }
+    const take = () => {
+      const next = look(hours)
+      setView(next)
+      revive(next)
+    }
+    let feed = state.feed
+    const unsubscribe = subscribe(() => {
+      if (state.feed === feed) return
+      feed = state.feed
+      take()
+    })
+    const timer = setInterval(take, SAMPLE_MS)
+    take()
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
+    }
+  }, [opens, closes])
+  return view
 }
 
 /**

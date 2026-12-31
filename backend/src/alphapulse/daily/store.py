@@ -32,7 +32,7 @@ from alphapulse.daily.rule import Buy, CallState, Input, Progress, Sell, Stock, 
 from alphapulse.holdings.broker import BrokerBook, broker_book
 from alphapulse.jobs.job import JobContext
 from alphapulse.ledger.actions import pending
-from alphapulse.market_calendar import Calendar
+from alphapulse.market_calendar import Calendar, MarketSession
 from alphapulse.market_calendar_store import load_calendar
 from alphapulse.maths import ema
 from alphapulse.models import CorporateAction, DailyDay, HoldingSnapshot, Instrument
@@ -121,12 +121,14 @@ def _stored(row: DailyDay) -> Stored:
 
 
 def called_isins(session: Session) -> list[str]:
-    """Every stock the newest stored day has a call for, in the rule's order. Read from the
-    stored body as it is, so a day the feed could not parse never stops the feed.
+    """Every stock the newest stored day has a call for, in the rule's order, then his gold and
+    silver ETFs. Read from the stored body as it is, so a day the feed could not parse never
+    stops the feed.
     """
     body = session.scalars(select(DailyDay.body).order_by(DailyDay.trade_date.desc()).limit(1))
-    calls = (body.first() or {}).get("day", {}).get("calls", [])
-    return [c["stock"]["isin"] for c in calls]
+    stored = body.first() or {}
+    calls = stored.get("day", {}).get("calls", [])
+    return [c["stock"]["isin"] for c in calls] + [h["isin"] for h in stored.get("hedge", [])]
 
 
 def _lock(session: Session) -> None:
@@ -151,16 +153,15 @@ def _ready(
     return broker
 
 
-def _closes_at(calendar: Calendar, now: datetime) -> datetime | None:
-    """When the session of `now`'s IST day closes, None on a day with no session."""
-    found = calendar.session(now.astimezone(IST).date())
-    return None if found is None else found.closes_at
+def _hours(calendar: Calendar, now: datetime) -> MarketSession | None:
+    """The session of `now`'s IST day, None on a day with none."""
+    return calendar.session(now.astimezone(IST).date())
 
 
 def _missed(calendar: Calendar, now: datetime) -> bool:
     """Whether today's session closed more than `BUILD_GRACE` before `now`."""
-    closes_at = _closes_at(calendar, now)
-    return closes_at is not None and now > closes_at + BUILD_GRACE
+    found = _hours(calendar, now)
+    return found is not None and now > found.closes_at + BUILD_GRACE
 
 
 def _counts(broker: BrokerBook) -> dict[int, Decimal]:
@@ -636,8 +637,8 @@ class Today:
     groww_synced_at: datetime | None
     # Today's session has closed, so no order of the day can go in now.
     closed: bool
-    # When today's session closes, None on a day with no session.
-    closes_at: datetime | None
+    # Today's session, by the stored calendar. None on a day with none.
+    session: MarketSession | None
     # Each of the day's orders, by ISIN.
     progress: Mapping[str, Progress] = field(default_factory=dict)
     since: Since | None = None
@@ -655,8 +656,8 @@ def today(session: Session, now: datetime) -> Today:
         .limit(1)
     ).first()
     stored = None if row is None else _stored(row)
-    closes_at = _closes_at(calendar, now)
-    closed = closes_at is not None and now >= closes_at
+    hours = _hours(calendar, now)
+    closed = hours is not None and now >= hours.closes_at
     waiting = None
     if stored is None or stored.day.trade_date < on:
         ready = _ready(session, calendar, on, broker)
@@ -664,7 +665,7 @@ def today(session: Session, now: datetime) -> Today:
         if _missed(calendar, now):
             waiting = DayWaiting.MISSED
     if stored is None:
-        return Today(None, waiting, synced, closed, closes_at)
+        return Today(None, waiting, synced, closed, hours)
     progress = {c.stock.isin: rule.UNTOLD for c in _orders(stored.day)}
     # A sync that left a holding unsaved, or one older than the day's, cannot say what was done.
     if (
@@ -686,4 +687,4 @@ def today(session: Session, now: datetime) -> Today:
         )
         progress = _progress(stored, counts, moved)
     since = _since(session, calendar, stored, _previous(session, stored.day.trade_date))
-    return Today(stored, waiting, synced, closed, closes_at, progress, since)
+    return Today(stored, waiting, synced, closed, hours, progress, since)

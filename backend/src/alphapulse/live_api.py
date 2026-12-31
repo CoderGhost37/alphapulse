@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from alphapulse.auth_api import BookVisible
 from alphapulse.feed_api import FeedOut, feed_out
-from alphapulse.live import Quote, Symbol, listen
+from alphapulse.live import CircuitSide, Quote, Symbol, listen
 from alphapulse.models import Instrument
 from alphapulse.news.store import openly_followed
 from alphapulse.screen_api import Exact
@@ -48,6 +48,10 @@ class QuoteOut(BaseModel):
     previous_close: Exact | None = Field(description="The close the 1-day change is from.")
     traded_at: IstDatetime | None
     quantity: int | None = Field(description="Last traded quantity. Null for an index.")
+    circuit: CircuitSide | None = Field(
+        description="The circuit limit the price is at, by limits read that day. Null when it is "
+        "at neither, or when they are not known."
+    )
 
 
 QUOTES_DESCRIPTION = "Keyed by symbol, `isin:<ISIN>` or `index:<code>`."

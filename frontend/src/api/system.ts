@@ -86,9 +86,11 @@ export function useRequestRun(name: string) {
   })
 }
 
+/** Read again every five minutes, so a page left open overnight learns the new day's session. */
 export function useCalendar() {
   return useQuery({
     queryKey: ['calendar'],
+    refetchInterval: 5 * 60_000,
     queryFn: async () => {
       const { data, error, response } = await api.GET('/api/calendar')
       if (error || !response.ok) throw new Error('The market calendar could not be loaded.')

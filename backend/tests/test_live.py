@@ -56,12 +56,14 @@ def test_quotes_are_stored_by_symbol_with_money_as_strings(redis: Redis) -> None
             "previous_close": "1375.6",
             "traded_at": "2026-11-20T10:29:39.098000Z",
             "quantity": 25,
+            "circuit": None,
         },
         b"index:NIFTY 50": {
             "price": "25800.6",
             "previous_close": "1375.6",
             "traded_at": "2026-11-20T10:29:39.098000Z",
             "quantity": None,
+            "circuit": None,
         },
     }
     assert LiveReader(redis).quotes() == {
@@ -98,6 +100,7 @@ def test_each_write_is_published_once_with_its_snapshot_flag(redis: Redis) -> No
                     "previous_close": "1375.6",
                     "traded_at": "2026-11-20T10:29:39.098000Z",
                     "quantity": 25,
+                    "circuit": None,
                 }
             },
         },
@@ -109,6 +112,7 @@ def test_each_write_is_published_once_with_its_snapshot_flag(redis: Redis) -> No
                     "previous_close": "1375.6",
                     "traded_at": "2026-11-20T10:29:39.098000Z",
                     "quantity": None,
+                    "circuit": None,
                 }
             },
         },

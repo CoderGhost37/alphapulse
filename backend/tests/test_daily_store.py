@@ -334,6 +334,8 @@ def test_gold_and_silver_are_a_hedge_with_no_call(clean_ops: Engine, ids: dict[i
     assert (hedge.symbol, hedge.quantity) == ("GOLDBEES", Decimal(100))
     assert hedge.close is not None and hedge.close.price == Decimal("60.5")
     assert all(c.stock.symbol != "GOLDBEES" for c in today.stored.day.calls)
+    with Session(clean_ops) as session:
+        assert store.called_isins(session)[-1] == "INF204KB17I5"
 
 
 def test_a_held_stock_with_under_a_year_of_closes_is_unranked_not_sold(

@@ -89,12 +89,14 @@ def test_a_stream_opens_with_a_snapshot_of_every_quote_and_the_feed(
             "previous_close": "1360.20",
             "traded_at": "2026-11-23T10:00:00+05:30",
             "quantity": 5,
+            "circuit": None,
         },
         "index:NIFTY 50": {
             "price": "25800.6",
             "previous_close": None,
             "traded_at": None,
             "quantity": None,
+            "circuit": None,
         },
     }
     assert first["feed"]["health"] == "live"
@@ -128,6 +130,7 @@ def test_a_quote_written_after_the_snapshot_arrives_as_quotes(
                 "previous_close": "1360.20",
                 "traded_at": "2026-11-23T10:00:00+05:30",
                 "quantity": 5,
+                "circuit": None,
             }
         },
     }

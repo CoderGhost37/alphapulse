@@ -7,7 +7,7 @@ import { oneDay, shownLabel, shownPrice, type StoredClose } from './shownPrice'
 const STORED: StoredClose = { close: '1363.00000000', day: '2026-11-20' }
 
 function quote(overrides: Partial<LiveQuote> = {}): LiveQuote {
-  return { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5, ...overrides }
+  return { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5, circuit: null, ...overrides }
 }
 
 function label(stored: StoredClose | null, q: LiveQuote | null, f: Feed | null): string | null {

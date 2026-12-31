@@ -319,6 +319,10 @@ button.name:focus-visible {
   font-size: 13px;
 }
 
+.saleRow > .now {
+  grid-column: 1 / -1;
+}
+
 .within {
   margin: 0;
   font-size: 14px;
@@ -728,6 +732,10 @@ button.name:focus-visible {
 
   .now {
     grid-column: 1 / -1;
+  }
+
+  .saleRow > .now {
+    order: 5;
   }
 
   .hold {

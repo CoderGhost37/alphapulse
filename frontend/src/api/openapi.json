@@ -17849,6 +17849,22 @@
       },
       "QuoteOut": {
         "properties": {
+          "circuit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "upper",
+                  "lower"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The circuit limit the price is at, by limits read that day. Null when it is at neither, or when they are not known.",
+            "title": "Circuit"
+          },
           "previous_close": {
             "anyOf": [
               {
@@ -17894,7 +17910,8 @@
           "price",
           "previous_close",
           "traded_at",
-          "quantity"
+          "quantity",
+          "circuit"
         ],
         "title": "QuoteOut",
         "type": "object"
@@ -25701,6 +25718,22 @@
       },
       "TodayHedgeOut": {
         "properties": {
+          "close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without a close of the prices session.",
+            "title": "Close"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -25722,13 +25755,16 @@
                 "type": "null"
               }
             ],
+            "description": "Null when `close` is.",
             "title": "Value"
           }
         },
         "required": [
+          "isin",
           "symbol",
           "name",
           "quantity",
+          "close",
           "value"
         ],
         "title": "TodayHedgeOut",
@@ -26023,6 +26059,19 @@
             ],
             "title": "Groww Synced At"
           },
+          "opens_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When today's session opens, by the stored market calendar. Null on a day with no session.",
+            "title": "Opens At"
+          },
           "waiting": {
             "anyOf": [
               {
@@ -26039,6 +26088,7 @@
           "waiting",
           "groww_synced_at",
           "closed",
+          "opens_at",
           "closes_at",
           "day"
         ],

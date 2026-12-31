@@ -27,8 +27,8 @@ from trendcalm_seed import SIGNAL
 
 from alphapulse.api import create_app
 from alphapulse.daily import rule
-from alphapulse.models import Instrument, PriceBar
-from alphapulse.models.enums import AssetClass, ListedAction, Timeframe
+from alphapulse.models import Instrument, MarketDay, PriceBar
+from alphapulse.models.enums import AssetClass, ListedAction, MarketDayKind, Source, Timeframe
 from alphapulse.settings import Settings
 from alphapulse.today_api import (
     TodayFactsOut,
@@ -68,6 +68,7 @@ def test_before_any_day_it_says_what_it_waits_for(clean_ops: Engine, ids: dict[i
         "waiting": "no_groww_sync",
         "groww_synced_at": None,
         "closed": False,
+        "opens_at": "2025-06-02T09:15:00+05:30",
         "closes_at": "2025-06-02T15:30:00+05:30",
         "day": None,
     }
@@ -150,7 +151,40 @@ def test_from_the_instant_the_session_closes_the_day_is_not_todays_to_place(
     body = get(clean_ops, at(MONDAY, 15, 30))
     assert (body["closed"], body["waiting"]) == (True, None)
     assert body["day"]["trade_date"] == MONDAY.isoformat()
-    assert get(clean_ops, at(date(2025, 6, 7), 12))["closes_at"] is None
+    assert before["opens_at"] == "2025-06-02T09:15:00+05:30"
+
+
+def test_hours_come_from_the_stored_calendar_with_none_on_a_weekend_or_a_holiday(
+    clean_ops: Engine, ids: dict[int, int]
+) -> None:
+    holiday, special = date(2025, 6, 3), date(2025, 6, 8)
+    with Session(clean_ops) as session:
+        session.add_all(
+            [
+                MarketDay(
+                    day=holiday,
+                    kind=MarketDayKind.HOLIDAY,
+                    description="A holiday",
+                    source=Source.MANUAL,
+                ),
+                MarketDay(
+                    day=special,
+                    kind=MarketDayKind.SPECIAL_SESSION,
+                    description="A Sunday session",
+                    opens_at=at(special, 18),
+                    closes_at=at(special, 19),
+                    source=Source.MANUAL,
+                ),
+            ]
+        )
+        session.commit()
+
+    def hours(day: date) -> tuple[str | None, str | None]:
+        body = get(clean_ops, at(day, 12))
+        return body["opens_at"], body["closes_at"]
+
+    assert hours(date(2025, 6, 7)) == hours(holiday) == (None, None)
+    assert hours(special) == ("2025-06-08T18:00:00+05:30", "2025-06-08T19:00:00+05:30")
 
 
 def test_next_morning_before_groww_syncs_the_last_day_shows_and_says_why(
@@ -235,7 +269,7 @@ def test_gold_priced_only_before_the_session_has_no_value(
     run(clean_ops, at(MONDAY, 9))
 
     (hedge,) = get(clean_ops, at(MONDAY, 9, 5))["day"]["hedge"]
-    assert (hedge["symbol"], hedge["value"]) == ("GOLDBEES", None)
+    assert (hedge["symbol"], hedge["close"], hedge["value"]) == ("GOLDBEES", None, None)
 
 
 def test_a_hold_and_a_sale_carry_their_long_term_dates() -> None:

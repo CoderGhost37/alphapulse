@@ -273,7 +273,7 @@ describe('FII and DII flows chart', () => {
   })
 })
 
-const NIFTY_LIVE = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null }
+const NIFTY_LIVE = { price: '26100.50', previous_close: '26068.15', traded_at: '2026-11-23T10:00:00+05:30', quantity: null, circuit: null }
 
 function sendLive(event: LiveEvent) {
   act(() => FakeEventSource.latest().send(event))
