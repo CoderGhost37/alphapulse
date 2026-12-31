@@ -311,14 +311,14 @@ function Read({ read, staleSince }: { read: Positions; staleSince: number | null
 }
 
 export function PositionsScreen() {
-  const { data, dataUpdatedAt, isPending, isError, isFetching, refetch } = usePositions()
+  const { data, dataUpdatedAt, isPending, isError, isPaused, isFetching, refetch } = usePositions()
   return (
     <Page>
       <PageHeader title={WORDS.page} description={WORDS.description} />
       {isPending && <LoadingSkeleton shapes={['summary', 'table']}>{WORDS.loading}</LoadingSkeleton>}
       {isError && <LoadFailed message={WORDS.failed} onRetry={() => void refetch()} retrying={isFetching} />}
       {data === null && !isError && <LoadFailed message={WORDS.locked} onRetry={() => void refetch()} retrying={isFetching} />}
-      {data && <Read read={data} staleSince={isError ? dataUpdatedAt : null} />}
+      {data && <Read read={data} staleSince={isError || isPaused ? dataUpdatedAt : null} />}
     </Page>
   )
 }

@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CLOSED_REFRESH_MS, LIVE_REFRESH_MS, POSITIONS, refreshAfter, type Position, type Positions, type PositionTotals } from '../api/positions'
@@ -190,10 +191,25 @@ describe('Positions', () => {
     void queryClient.refetchQueries({ queryKey: POSITIONS })
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Each holding' })).toBeInTheDocument()
-    expect(screen.getByText(/^These figures were read .* and could not be refreshed since\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^These figures were read .* and could not be refreshed since\. “Now” and “today” below mean then\.$/)).toBeInTheDocument()
     expect(screen.getByText('The calls and stop lines are of 2 Jun 2025.')).toBeInTheDocument()
     expect(screen.getByText('Last trade 2 Jun 2025, 10:01:00 IST')).toBeInTheDocument()
     expect(screen.queryByText(/The market is open|^Live ·/)).not.toBeInTheDocument()
+  })
+
+  it('shows an old reading as old while the browser is offline', async () => {
+    stubApi(read())
+    const { queryClient } = renderApp('/portfolio/positions')
+    await screen.findByText('Live · 10:01:00 IST')
+
+    onlineManager.setOnline(false)
+    try {
+      void queryClient.refetchQueries({ queryKey: POSITIONS })
+      expect(await screen.findByText(/could not be refreshed since/)).toBeInTheDocument()
+      expect(screen.queryByText(/The market is open|^Live ·/)).not.toBeInTheDocument()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 })
 

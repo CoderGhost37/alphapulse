@@ -71,9 +71,9 @@ export function marketLine(read: Positions): string {
   return `The market is ${market.trading_day ? 'closed' : 'closed today'}. Each price is its last trade or its last close. ${next}`
 }
 
-/** In place of the market's state when the last refresh failed: what is on screen may be from another day. */
+/** In place of the market's state when the last refresh failed or waits for a connection: what is on screen may be from another day. */
 export function staleLine(readAt: number): string {
-  return `These figures were read ${formatIstDateTime(new Date(readAt).toISOString())} and could not be refreshed since.`
+  return `These figures were read ${formatIstDateTime(new Date(readAt).toISOString())} and could not be refreshed since. “Now” and “today” below mean then.`
 }
 
 export function staleCallsLine(read: Positions): string | null {
