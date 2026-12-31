@@ -766,7 +766,8 @@ def test_a_stale_page_changes_only_the_channel_it_names(client: TestClient) -> N
         (row,) = [r for r in response.json() if r["alert"] == "big_move"]
         return dict(row)
 
-    put({"alert": "big_move", "grok_bot": False})
+    row = put({"alert": "big_move", "grok_bot": False})
+    assert row == {"alert": "big_move", "telegram": True, "grok_bot": False}
     # Another tab, opened before that, still shows Grok Bot on and turns Telegram off.
     row = put({"alert": "big_move", "telegram": False})
     assert row == {"alert": "big_move", "telegram": False, "grok_bot": False}
