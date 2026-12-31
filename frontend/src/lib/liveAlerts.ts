@@ -1,7 +1,7 @@
 import Big from 'big.js'
 import type { LiveView } from '../api/live'
 import { changeBetween, istDateOf } from './format'
-import { sameBasis } from './shownPrice'
+import { isTrading, sameBasis } from './shownPrice'
 
 /** A stock or ETF he holds, or that Today has a call for. */
 export interface Watched {
@@ -25,11 +25,11 @@ const FALL_PCT = '-8'
 
 /**
  * The names that fell 8% or more since the previous close or trade at a circuit limit, while the
- * market is open and the feed is live. A stock locked at its limit may trade rarely, so a trade
+ * calendar and NSE have the market open and the feed is live. A stock locked at its limit may trade rarely, so a trade
  * only has to be today's.
  */
 export function liveAlerts(names: readonly Watched[], view: LiveView): LiveAlert[] {
-  if (!view.open || view.feed?.health !== 'live') return []
+  if (!isTrading(view)) return []
   const today = istDateOf(view.now)
   const seen = new Set<string>()
   const alerts: LiveAlert[] = []

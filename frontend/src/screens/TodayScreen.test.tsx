@@ -397,7 +397,7 @@ describe('Today with calls', () => {
     await shown()
     const detail = await open('ETERNAL')
     expect(detail.getByText('Trend: ₹95 is above its 50-day average of ₹90 and under its 200-day average of ₹100; the 50-day is under the 200-day.')).toBeInTheDocument()
-    expect(detail.getByText('Its last close was 0.4% under its 52-week high. That is no reason to skip it: in the backtest, leaving out stocks this near their high did not make more money, and buying only those made less.')).toBeInTheDocument()
+    expect(detail.getByText('Its last close was 0.4% under its 52-week high. That is no reason to skip it: in the backtest, skipping stocks within 1% of their high did not reliably improve returns, and buying only stocks within 3% of it made less.')).toBeInTheDocument()
   })
 
   it('says a bank near its high had too few cases, and nothing of a stock further from its high', async () => {
@@ -565,18 +565,54 @@ describe('Today with live prices', () => {
     expect(price).toHaveTextContent('A rise means you get more.')
   })
 
-  it('changes no call, order, size, limit or wait, whatever the live prices say', async () => {
+  it('changes no order, rank, limit, quantity, slot or long-term date of any call, whatever the live prices say', async () => {
     const answer = today()
-    await show(answer)
-    const names = () => screen.getAllByRole('button', { pressed: false }).map((b) => b.dataset.isin)
-    const sizes = () => ['What to buy', 'Sell today'].flatMap((name) => region(name).queryAllByText(/≈ ₹|up to ₹|or less|waits:| of 130|shares?$/).map((e) => e.textContent))
-    const summary = () => screen.getByText('Money per new stock').closest('dl')?.textContent
-    const before = [names(), sizes(), summary()]
-    expect(sizes().length).toBeGreaterThan(4)
-    const quotes = Object.fromEntries(answer.day!.calls.map((c, i) => [`isin:${c.stock.isin}`, quote(i % 2 ? '1.00' : '99999.00', { previous_close: c.verb === 'no_call' ? null : c.facts.close, circuit: i % 2 ? 'lower' : 'upper' })]))
+    const calls = answer.day!.calls.filter((c) => c.verb !== 'no_call')
+    const app = await show(answer)
+
+    /** What a row says without its live price: a buy's and a sale's `now` line, or a hold's worth. */
+    const rowText = (symbol: string) => {
+      const copy = row(symbol).cloneNode(true) as HTMLElement
+      copy.querySelectorAll('[class^="_now_"]').forEach((e) => e.remove())
+      const text = copy.textContent!.replace(/\s+/g, ' ').trim()
+      return text.replace(/^INFY .* (?=Stop loss)/, 'INFY ')
+    }
+    /** All a call's detail says but its price now. */
+    const detail = async (symbol: string) => {
+      await userEvent.click(row(symbol))
+      const copy = screen.getByRole('region', { name: `${symbol}, in detail` }).cloneNode(true) as HTMLElement
+      for (const dt of copy.querySelectorAll('dt')) if (['Price now', 'Sell price'].includes(dt.textContent!)) dt.parentElement!.remove()
+      return copy.textContent!
+    }
+    const page = async () => {
+      const found: Record<string, { row: string; detail: string }> = {}
+      for (const { stock } of calls) found[stock.symbol] = { row: rowText(stock.symbol), detail: await detail(stock.symbol) }
+      return { order: screen.getAllByRole('button', { pressed: false }).map((b) => b.dataset.isin), summary: screen.getByText('Money per new stock').closest('dl')!.textContent, found }
+    }
+
+    const before = await page()
+    expect(before.summary).toContain('9 of 12')
+    const { ETERNAL, DIVISLAB, ACUTAAS, RELIANCE: sale, ASIANPAINT, INFY } = before.found
+    expect(ETERNAL.row).toMatch(/151 shares/)
+    for (const [text, says] of [
+      [ETERNAL.detail, [/₹336\.35/, /151 shares/, /rank 4 of the 200/, /24 Dec 2027/, /₹280/]],
+      [DIVISLAB.detail, [/₹6,040\.00/, /8 shares/, /24 Dec 2027/]],
+      [ACUTAAS.detail, [/₹336\.35/, /24 Dec 2027/]],
+      [sale.detail, [/49/, /long-term/i]],
+      [ASIANPAINT.detail, [/8 Oct 2027/]],
+      [INFY.detail, [/rank 30 of the 200/, /₹1,450/, /1 Mar 2027/]],
+    ] as const) for (const said of says) expect(text).toMatch(said)
+    expect(ACUTAAS.row).toContain('waits: all 12 slots are taken')
+    expect(sale.row).toContain('49 of 130')
+    expect(INFY.row).toBe('INFY Stop loss ₹1,450 −9.4% Long-term in 68 days')
+
+    const quotes = Object.fromEntries(calls.map((c, i) => [`isin:${c.stock.isin}`, quote(i % 2 ? '1.00' : '99999.00', { previous_close: c.facts.close, circuit: i % 2 ? 'lower' : 'upper' })]))
     stream(quotes)
-    expect(screen.getByRole('region', { name: 'Big moves now' })).toBeInTheDocument()
-    expect([names(), sizes(), summary()]).toEqual(before)
+    expect(within(screen.getByRole('region', { name: 'Big moves now' })).getAllByRole('listitem')).toHaveLength(calls.length)
+    // A sale that waits shows no price.
+    for (const { stock } of calls) if (stock.symbol !== 'ASIANPAINT') expect(row(stock.symbol)).toHaveTextContent(/ now/)
+    expect(await page()).toEqual(before)
+    expect(app.queryClient.getQueryData(TODAY)).toEqual(today())
   })
 
   it.each([
@@ -616,6 +652,40 @@ describe('Today with live prices', () => {
     expect(verdict()).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['above the limit after a 1:2 split', '505.00', null],
+    ['within the limit after a 1:2 split', '500.00', null],
+    ['with a zero for the close', '500.00', '0'],
+  ])('gives no "Within" or "Above" when NSE’s previous close is missing: %s', async (_, price, previous_close) => {
+    // Called at a ₹1,000 close with a ₹1,010 limit. After a split, ₹500 is the same price, not half of it.
+    const split = named('AAA', { facts: { ...buy().facts, close: '1000.00' }, limit: '1010.00', order: { shares: 50, limit: '1010.00', amount: '50500.00' } })
+    await show(today({ day: day({ calls: [split] }) }))
+    stream({ 'isin:AAA': quote(price, { previous_close }) })
+    expect(row('AAA')).toHaveTextContent(`₹${price} now NSE’s previous close is missing, so this limit may be from before a split or bonus: check it in Groww first`)
+    expect(row('AAA')).not.toHaveTextContent('since the close')
+    expect(verdict()).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
+    expect((await open('AAA')).getByText('Price now', { selector: 'dt' }).nextElementSibling).not.toHaveTextContent('A fall means you pay less.')
+  })
+
+  it.each([
+    ['this instant', '2026-12-23T10:30:00.000+05:30', /Within limit now/],
+    ['1 ms under 2 minutes ago', '2026-12-23T10:28:00.001+05:30', /Within limit now/],
+    ['2 minutes ago', '2026-12-23T10:28:00.000+05:30', /No trade in the last 2 minutes/],
+    ['1 ms ahead of the device’s clock', '2026-12-23T10:30:00.001+05:30', /Its trade time is ahead of this device’s clock: check the price in Groww/],
+  ])('judges a trade of %s by its age', async (_, traded_at, says) => {
+    await show(today({ day: day({ calls: [named('AAA')] }) }))
+    stream({ 'isin:AAA': quote('330.00', { traded_at }) })
+    expect(row('AAA')).toHaveTextContent(says)
+  })
+
+  it.each(['PRE_OPEN_END', 'NORMAL_CLOSE'] as const)('tells no big move while NSE says %s, though the calendar has the market open', async (nse) => {
+    await show(today({ day: day({ calls: [named('AAA')] }) }))
+    stream({ 'isin:AAA': quote('300.00', { circuit: 'lower' }) }, nse)
+    expect(row('AAA')).toHaveTextContent('₹300.00 now')
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
+  })
+
   it('gives no verdict on a buy Groww shows done', async () => {
     await show(today({ day: day({ calls: [named('AAA', { progress: { state: 'done', filled: 151, left: 0 } })] }) }))
     stream({ 'isin:AAA': quote('330.00') })
@@ -631,6 +701,9 @@ describe('Today with live prices', () => {
     expect(row(held.stock.symbol)).toHaveTextContent(`${formatRupees(new Big(held.held).times(price).toString())} now`)
     stream({ [`isin:${held.stock.isin}`]: quote(price, { previous_close: held.facts.close }) }, 'NORMAL_OPEN', 'backoff')
     expect(row(held.stock.symbol)).toHaveTextContent('at the last trade')
+    stream({ [`isin:${held.stock.isin}`]: quote(price, { previous_close: null }) })
+    expect(row(held.stock.symbol)).toHaveTextContent(formatRupees(held.value))
+    expect(row(held.stock.symbol)).not.toHaveTextContent(' now')
   })
 
   it('tells a fall of 8% and a circuit limit on calls and ETFs, but no fall after a split', async () => {
@@ -661,6 +734,16 @@ describe('Today with live prices', () => {
     expect(before.closed).toBe(true)
     expect(FakeEventSource.latest()).not.toBe(before)
     expect(row('RELIANCE')).toHaveTextContent('Close of 22 Dec 2026')
+  })
+
+  it('forgets a live price the next snapshot leaves out, as when another tab locks the portfolio', async () => {
+    await show(today())
+    stream({ [RELIANCE]: reliance('1300.50') })
+    expect(row('RELIANCE')).toHaveTextContent('₹1,300.50 now')
+    stream({})
+    act(() => FakeEventSource.latest().fail())
+    await vi.waitFor(() => expect(row('RELIANCE')).toHaveTextContent('Close of 22 Dec 2026'), { timeout: 5_000 })
+    expect(row('RELIANCE')).not.toHaveTextContent('1,300.50')
   })
 
   describe('as time passes', () => {

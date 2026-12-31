@@ -3,8 +3,13 @@ they come from Upstox's full quote route: one request for every name, through th
 
 The first read of a day is just after the open. Another is made only when a name was not in the
 last one, or when a price is near or past a limit, which the exchange may have moved. No two
-attempts are closer than `EVERY`, whatever came of the first and however often the feed restarts,
-so a day has at most 25.
+attempts are closer than `EVERY`, nor than `RATE_LIMITED` when the first was refused with a 429 or
+its answer was never recorded, and a day has at most `A_DAY`.
+
+Redis keeps the count and the wait, so a restarted feed goes on from them. Redis itself saves
+nothing, so its own restart loses them. The day's record is therefore started before the open, and
+one missing while the market is open counts as lost: the feed assumes every attempt the day so far
+had room for was made, the last of them refused just now.
 """
 
 import logging
@@ -22,6 +27,8 @@ log = logging.getLogger(__name__)
 
 EVERY = timedelta(minutes=15)
 RATE_LIMITED = timedelta(minutes=60)
+# A regular session's 375 minutes hold 25 attempts `EVERY` apart. A longer special one gets no more.
+A_DAY = 25
 # A price this share of a limit away or closer may be about to move the limit.
 NEAR = Decimal("0.01")
 # How often a day past its wait looks again for a reason to ask.
@@ -53,6 +60,23 @@ class Circuits:
             return None
         return "upper" if price == band.upper else "lower" if price == band.lower else None
 
+    def prepare(self, calendar: Calendar, now: datetime) -> None:
+        """Start the day's record, whether or not the socket is up. Before the open it has no
+        attempt; without one while the market is open, see the module's account of a loss.
+        """
+        today = now.astimezone(IST).date()
+        if self._read is not None and self._read.day == today:
+            return
+        session = calendar.session(today)
+        if session is None or now >= session.closes_at:
+            return
+        if now < session.opens_at:
+            self._keep(CircuitRead(day=today, next_at=session.opens_at, tries=0))
+            return
+        most = min((now - session.opens_at) // EVERY + 1, A_DAY)
+        log.warning("no record of today's circuit limit reads, next try in %s", RATE_LIMITED)
+        self._keep(CircuitRead(day=today, next_at=now + RATE_LIMITED, tries=most))
+
     def refresh(
         self,
         symbols: Collection[Symbol],
@@ -66,16 +90,17 @@ class Circuits:
             return False
         self._look_at = now + LOOK
         found = self._read
-        if found is not None and found.day == session.day:
-            if now < found.next_at:
-                return False
-        else:
-            found = CircuitRead(day=session.day, next_at=now)
+        if found is None or found.day != session.day:
+            return False
+        if now < found.next_at or found.tries >= A_DAY:
+            return False
         isins = sorted(s.code for s in symbols if s.kind == "isin")
         if not isins or (found.asked.issuperset(isins) and not _near(found, quotes())):
             return False
-        # Written before the request: a feed that dies in it must not ask again on its return.
-        self._keep(found.model_copy(update={"next_at": now + EVERY}))
+        # Written before the request, with the longer wait: a feed that dies in it cannot say on
+        # its return whether the answer was a 429.
+        found = found.model_copy(update={"next_at": now + RATE_LIMITED, "tries": found.tries + 1})
+        self._keep(found)
         try:
             limits = self._ask(isins)
         except UpstoxError as error:
@@ -88,6 +113,7 @@ class Circuits:
             CircuitRead(
                 day=session.day,
                 next_at=now + EVERY,
+                tries=found.tries,
                 asked=frozenset(isins),
                 bands={i: Band(lower=b.lower, upper=b.upper) for i, b in limits.items()},
             )

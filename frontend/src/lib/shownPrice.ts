@@ -70,12 +70,24 @@ export function priceLabel(shown: Shown, view: Pick<LiveView, 'now' | 'open'>): 
 /** NSE's previous close further than this from the stored one, in percent, means a split, bonus or special dividend moved it. */
 const SAME_BASIS_PCT = '0.5'
 
-/** Whether a quote and a stored close count the same shares, so the two prices compare. A quote with no previous close is taken to. */
-export function sameBasis(quote: LiveQuote | null | undefined, close: string): boolean {
+/** Whether a quote and a stored close count the same shares. `unknown` when either has no close to tell by. */
+export type Basis = 'same' | 'moved' | 'unknown'
+
+export function basisOf(quote: LiveQuote | null | undefined, close: string): Basis {
   const previous = quote?.previous_close
-  if (previous == null) return true
   const stored = new Big(close)
-  return stored.gt(0) && new Big(previous).minus(stored).abs().times(100).div(stored).lte(SAME_BASIS_PCT)
+  if (previous == null || new Big(previous).lte(0) || stored.lte(0)) return 'unknown'
+  return new Big(previous).minus(stored).abs().times(100).div(stored).lte(SAME_BASIS_PCT) ? 'same' : 'moved'
+}
+
+/** Whether a quote and a stored close are known to compare. Without that no sum may use both. */
+export function sameBasis(quote: LiveQuote | null | undefined, close: string): boolean {
+  return basisOf(quote, close) === 'same'
+}
+
+/** Whether shares trade at `view.now`: the stored calendar and NSE both say so, and the feed is live to hear a halt. */
+export function isTrading(view: LiveView): boolean {
+  return view.open && view.feed?.health === 'live' && view.feed.status?.nse === 'NORMAL_OPEN'
 }
 
 interface OneDay {

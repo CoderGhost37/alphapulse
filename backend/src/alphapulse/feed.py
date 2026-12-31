@@ -213,6 +213,7 @@ class Feed:
                 self._step_closed(now)
         now = self._clock()
         self._write_status(now)
+        self._circuits.prepare(self._watch.calendar, now)
         self._read_circuits(now)
         self._bars.flush(now)
         self._stops.flush(now)

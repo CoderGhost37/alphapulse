@@ -239,8 +239,15 @@ The council also found that every table above lets a filled buy pay the lower of
 | always its limit, the worst case | 23.3% | 19.9% | 23.5% | 16.8% | 25.8% | 25.7% |
 | the close, and only when that is within the limit | 25.8% | 21.0% | 23.3% | 18.2% | 29.6% | 24.1% |
 
+The same two fills for v2 when it skips a new stock within 1% of its high:
+
+| What a filled buy pays | Skips them | v2 | Skips them, 2006–16 | v2, 2006–16 | Skips them, 2016–26 | v2, 2016–26 |
+|---|---|---|---|---|---|---|
+| always its limit, the worst case | 24.8% | 23.3% | 23.0% | 23.5% | 28.8% | 25.8% |
+| the close, and only when that is within the limit | 23.7% | 25.8% | 23.0% | 23.3% | 28.3% | 29.6% |
+
 - **27.9% is optimistic.** With stricter fills v2 made 23.3% to 25.8% a year, with worst falls of 51% to 53%. It still beat v1, though from 2016 only by a hair in the worst case.
-- **The 52-week high is no reason to skip a stock, and no reason to want one.** Skipping stocks near it made no more money, and buying only near it made less. In the event study (`results/events.txt`), stocks v2 would buy within 1% of their high beat the pool by 4.6 points over the next 126 sessions, against 6.7 for those 1% to 5% under it. Those figures are before slots, fills, tax and costs.
+- **The 52-week high is no reason to skip a stock, and no reason to want one.** Skipping stocks within 1% of it did not reliably improve returns: it made less with the slot kept and when a buy pays the close, and 1.5 points a year more when a buy always pays its limit. Buying only within 3% of it made less; that was not run with the stricter fills, and only within 1% was not tested. In the event study (`results/events.txt`), stocks v2 would buy within 1% of their high beat the pool by 4.6 points over the next 126 sessions, against 6.7 for those 1% to 5% under it. Those figures are before slots, fills, tax and costs.
 - **Banks cannot be judged alone.** v2 would have bought a bank 136 times, 41 of them within 1% of the high. They beat the pool by 1 to 2 points over 126 sessions, which is within noise. Leaving banks out changed nothing.
 - **The limit is not finely tuned.** Limits from 3% under to 5% over all made 24% to 30%, in no order. 1% over stays.
 - **Choosing again during the day has no support.** The nearest test, choosing at a close and buying at that same close, made 25.9%. It pays the close with no limit, so its fair match is the 25.7% of no limit at the next close: a tie. It also flatters itself by knowing the close. A choice at 11:00 cannot be tested: no price inside the day is stored for these stocks. So the list and its limits hold all day, and only the prices beside them move.

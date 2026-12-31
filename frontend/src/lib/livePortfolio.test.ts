@@ -65,6 +65,8 @@ describe('atLivePrices', () => {
     ['with no newer trade', holding('A'), quote('120.35', { traded_at: '2026-11-20T15:29:00+05:30' })],
     ['with a split or bonus not entered', holding('A', { pending_actions: ['A 1:2 split is not entered.'] }), quote('60.00')],
     ['whose previous close moved', holding('A'), quote('60.00', { previous_close: '55.05' })],
+    ['whose previous close is missing', holding('A'), quote('60.00', { previous_close: null })],
+    ['whose previous close is zero', holding('A'), quote('60.00', { previous_close: '0' })],
     ['that is a fund', holding(null), quote('120.35')],
     ['with no stored price', holding('A', { price: null, value: null, gain: null }), quote('120.35')],
     ['that is sold out', holding('A', { quantity: '0', value: '0.0000' }), quote('120.35')],

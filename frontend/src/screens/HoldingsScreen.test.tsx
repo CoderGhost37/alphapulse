@@ -412,7 +412,7 @@ describe('Holdings at live prices', () => {
     vi.useRealTimers()
   })
 
-  async function show(session: typeof SESSION | null, quote: Partial<LiveQuote> = {}) {
+  async function show(session: typeof SESSION | null, quote: Partial<LiveQuote> = {}, nse: 'NORMAL_OPEN' | 'NORMAL_CLOSE' = 'NORMAL_OPEN') {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-20T11:00:00+05:30'))
     stubApi(HOLDINGS, session)
@@ -421,7 +421,7 @@ describe('Holdings at live prices', () => {
     await act(async () => {})
     const live = feed('live', AT)
     const quotes = { 'isin:INE002A01018': { price: '1300.00', previous_close: '1250.00', traded_at: AT, quantity: 1, circuit: null, ...quote } }
-    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes, feed: { ...live, status: { ...live.status!, written_at: AT } } }))
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes, feed: { ...live, status: { ...live.status!, nse, written_at: AT } } }))
     return within(within(table).getByRole('row', { name: /Reliance/ }))
   }
 
@@ -444,5 +444,19 @@ describe('Holdings at live prices', () => {
   it('tells a fall of 8% or more on a holding', async () => {
     await show(SESSION, { price: '1150.00' })
     expect(within(screen.getByRole('region', { name: 'Big moves now' })).getByRole('listitem')).toHaveTextContent('RELIANCE Down ▼−8.0% since the previous close')
+  })
+
+  it('tells no big move once NSE says the market is closed, though the calendar has it open', async () => {
+    const row = await show(SESSION, { price: '1150.00', circuit: 'lower' }, 'NORMAL_CLOSE')
+    expect(row.getByText('Live · 10:59:50 IST')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the stored value when NSE’s previous close is missing, since a split could explain the price', async () => {
+    const row = await show(SESSION, { price: '625.00', previous_close: null })
+    expect(row.getByText('₹7,500.00')).toBeInTheDocument()
+    expect(row.queryByText(/^Live/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^1 holding is valued/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
   })
 })

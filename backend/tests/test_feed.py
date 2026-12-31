@@ -6,10 +6,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+import test_daily_store
+import test_today_api
 from conftest import FakeClock, host_limit
+from ledger_seed import entry, trade
 from redis import Redis
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
+from test_daily_store import ids
 from test_upstox_client import fake_jwt
 from upstox_feed_fake import FakeUpstox
 from upstox_feed_frames import LIVE_KIND, Tick, frame, full_feed, minute_candle
@@ -34,6 +38,7 @@ from alphapulse.models import (
     DailyDay,
     Instrument,
     Lot,
+    MarketDay,
     PriceBar,
     Suggestion,
     Transaction,
@@ -43,6 +48,7 @@ from alphapulse.models.enums import (
     AccountKind,
     AlertTrigger,
     AssetClass,
+    MarketDayKind,
     RuleScope,
     Source,
     Timeframe,
@@ -61,6 +67,8 @@ from alphapulse.upstox.errors import (
     UpstoxUnavailableError,
 )
 from alphapulse.upstox.market_indices import MARKET_INDICES
+
+__all__ = ["ids"]
 
 MONDAY = date(2026, 11, 23)
 SATURDAY = date(2026, 11, 21)
@@ -771,6 +779,19 @@ def circuit(rig: Rig, isin: str) -> str | None:
     return LiveReader(rig.redis).quotes()[Symbol("isin", isin)].circuit
 
 
+def limits_unread(redis: Redis, tries: int = 0) -> None:
+    """The day's record as a feed that ran before the open leaves it."""
+    LiveWriter(redis).write_circuits(
+        CircuitRead(day=MONDAY, next_at=ist(MONDAY, 9, 15), tries=tries)
+    )
+
+
+def circuit_record(redis: Redis) -> CircuitRead:
+    read = LiveReader(redis).circuits()
+    assert read is not None
+    return read
+
+
 def test_circuit_limits_are_read_once_after_the_open_and_mark_a_price_at_one(
     make_rig: Callable[..., Rig],
 ) -> None:
@@ -798,8 +819,9 @@ def test_circuit_limits_are_read_once_after_the_open_and_mark_a_price_at_one(
 
 
 def test_away_from_its_limits_a_day_asks_once_and_near_one_every_15_minutes(
-    make_rig: Callable[..., Rig],
+    make_rig: Callable[..., Rig], redis: Redis
 ) -> None:
+    limits_unread(redis)
     rig = make_rig(ist(MONDAY, 9, 15))
     rig.limits.bands = {RELIANCE: RELIANCE_BAND}
 
@@ -811,8 +833,9 @@ def test_away_from_its_limits_a_day_asks_once_and_near_one_every_15_minutes(
 
 
 def test_a_restart_keeps_the_limits_and_a_new_name_waits_its_turn(
-    make_rig: Callable[..., Rig],
+    make_rig: Callable[..., Rig], redis: Redis
 ) -> None:
+    limits_unread(redis)
     rig = make_rig(ist(MONDAY, 10, 0))
     rig.limits.bands = {RELIANCE: RELIANCE_BAND}
     rig.step_until(lambda: len(rig.limits.asked) == 1)
@@ -839,8 +862,9 @@ def test_a_restart_keeps_the_limits_and_a_new_name_waits_its_turn(
     [(UpstoxRateLimitedError("429"), 60), (UpstoxUnavailableError("503"), 15)],
 )
 def test_a_failed_read_waits_even_across_a_restart_and_marks_nothing(
-    make_rig: Callable[..., Rig], error: UpstoxError, minutes: int
+    make_rig: Callable[..., Rig], redis: Redis, error: UpstoxError, minutes: int
 ) -> None:
+    limits_unread(redis)
     rig = make_rig(ist(MONDAY, 10, 0))
     rig.limits.error = error
     rig.upstox.prices[key(RELIANCE)] = traded(ist(MONDAY, 10, 0), 1513.2)
@@ -859,6 +883,93 @@ def test_a_failed_read_waits_even_across_a_restart_and_marks_nothing(
     assert len(again.limits.asked) == 1
 
 
+def test_a_longer_special_session_still_asks_at_most_25_times(
+    make_rig: Callable[..., Rig], redis: Redis
+) -> None:
+    limits_unread(redis, tries=23)
+    rig = make_rig(ist(MONDAY, 14, 50))
+    rig.limits.bands = {RELIANCE: RELIANCE_BAND}
+    with Session(rig.engine) as session:
+        session.add(
+            MarketDay(
+                day=MONDAY,
+                kind=MarketDayKind.SPECIAL_SESSION,
+                description="A session of ten hours",
+                opens_at=ist(MONDAY, 9, 15),
+                closes_at=ist(MONDAY, 19, 15),
+                source=Source.MANUAL,
+            )
+        )
+        session.commit()
+    rig.until_phase("live")
+    rig.trade_until(ist(MONDAY, 16, 0), RELIANCE, 1513.2)
+
+    assert len(rig.limits.asked) == 2
+    assert circuit_record(redis).tries == 25
+    assert circuit(rig, RELIANCE) == "upper"
+
+
+def test_a_redis_that_lost_the_day_while_the_market_is_open_waits_as_after_a_429(
+    make_rig: Callable[..., Rig], redis: Redis
+) -> None:
+    limits_unread(redis)
+    rig = make_rig(ist(MONDAY, 10, 0))
+    rig.limits.error = UpstoxRateLimitedError("429")
+    rig.step_until(lambda: len(rig.limits.asked) == 1)
+    rig.feed.close()
+    redis.flushdb()
+
+    again = make_rig(ist(MONDAY, 10, 1))
+    again.limits.bands = {RELIANCE: RELIANCE_BAND}
+    again.upstox.prices[key(RELIANCE)] = traded(ist(MONDAY, 10, 1), 1513.2)
+    again.until_phase("live")
+    # The 46 minutes since the open had room for 4 attempts.
+    assert circuit_record(redis).tries == 4
+    again.trade_until(ist(MONDAY, 11, 0), RELIANCE, 1513.2)
+    assert again.limits.asked == []
+    assert circuit(again, RELIANCE) is None
+    again.trade_until(ist(MONDAY, 11, 2), RELIANCE, 1513.2)
+    assert len(again.limits.asked) == 1
+    assert circuit_record(redis).tries == 5
+    assert circuit(again, RELIANCE) == "upper"
+
+
+def test_a_feed_that_dies_in_a_request_waits_an_hour_because_it_may_have_been_a_429(
+    make_rig: Callable[..., Rig], redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits_unread(redis)
+    rig = make_rig(ist(MONDAY, 10, 0))
+
+    def killed(self: FakeLimits, isins: Sequence[str]) -> Mapping[str, CircuitLimits]:
+        self.asked.append(list(isins))
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeLimits, "__call__", killed)
+        with pytest.raises(SystemExit):
+            rig.until_phase("backoff")
+    assert len(rig.limits.asked) == 1
+    rig.feed.close()
+
+    again = make_rig(ist(MONDAY, 10, 1))
+    again.limits.bands = {RELIANCE: RELIANCE_BAND}
+    again.until_phase("live")
+    again.trade_until(ist(MONDAY, 10, 59), RELIANCE, 1377.5)
+    assert again.limits.asked == []
+    again.trade_until(ist(MONDAY, 11, 1), RELIANCE, 1377.5)
+    assert len(again.limits.asked) == 1
+    assert circuit_record(redis).tries == 2
+
+
+def test_the_days_record_is_started_before_the_open_even_with_no_login(
+    make_rig: Callable[..., Rig], redis: Redis
+) -> None:
+    rig = make_rig(ist(MONDAY, 8, 0), login=None)
+    rig.feed.step()
+
+    assert circuit_record(redis) == CircuitRead(day=MONDAY, next_at=ist(MONDAY, 9, 15), tries=0)
+
+
 def test_yesterdays_limits_say_nothing_today_and_none_are_read_while_the_market_is_shut(
     make_rig: Callable[..., Rig], redis: Redis
 ) -> None:
@@ -868,6 +979,7 @@ def test_yesterdays_limits_say_nothing_today_and_none_are_read_while_the_market_
         CircuitRead(
             day=friday,
             next_at=ist(friday, 15, 30),
+            tries=3,
             asked=frozenset({RELIANCE, HDFCBANK}),
             bands={RELIANCE: band},
         )
@@ -883,24 +995,65 @@ def test_yesterdays_limits_say_nothing_today_and_none_are_read_while_the_market_
         rig.feed.close()
 
 
-def test_live_quotes_and_limits_never_touch_the_stored_calls(
-    make_rig: Callable[..., Rig],
+def test_live_prices_and_limits_change_nothing_of_a_whole_built_day(
+    clean_ops: Engine, ids: dict[int, int], make_rig: Callable[..., Rig]
 ) -> None:
-    def stored(engine: Engine) -> list[tuple[object, ...]]:
-        with Session(engine) as session:
+    """The day as built, from the store and as Today reads it, before and after every stock on it
+    trades far from its close and at a circuit limit.
+    """
+
+    def stored() -> list[tuple[object, ...]]:
+        with Session(clean_ops) as session:
             days = session.scalars(select(DailyDay).order_by(DailyDay.trade_date))
             return [(d.trade_date, d.built_at, d.freed_cash, d.body) for d in days]
 
-    rig = make_rig(ist(MONDAY, 9, 16))
-    rig.limits.bands = {RELIANCE: RELIANCE_BAND}
-    with Session(rig.engine) as session:
-        call(session, MONDAY, [RELIANCE, INFY])
+    day = test_daily_store.MONDAY
+    held = test_daily_store.everything(ids)
+    test_daily_store.sync(clean_ops, ist(day, 8, 52), held)
+    with Session(clean_ops) as session:
+        account = session.scalars(select(Account).where(Account.institution == "Groww")).one()
+        for n, instrument_id in enumerate(held):
+            isin = session.get_one(Instrument, instrument_id).isin
+            bought = date(2025, 1, 6) if n % 2 else date(2024, 1, 8)
+            trade(session, account, isin, entry(TransactionType.BUY, bought, "10", "100"))
         session.commit()
-    before = stored(rig.engine)
-    rig.until_phase("live")
-    rig.trade_until(ist(MONDAY, 9, 20), RELIANCE, 1513.2)
-    rig.trade_until(ist(MONDAY, 9, 24), RELIANCE, 1238.1)
+    assert test_daily_store.run(clean_ops, ist(day, 9, 0)) == 1
 
-    assert circuit(rig, RELIANCE) == "lower"
-    assert len(before) == 1
-    assert stored(rig.engine) == before
+    noon = ist(day, 12, 0)
+    before, body = test_today_api.get(clean_ops, noon)["day"], stored()
+    calls = {call["stock"]["isin"]: call for call in before["calls"]}
+    buys = [c for c in calls.values() if c["verb"] == "buy"]
+    sells = [c for c in calls.values() if c["verb"] == "sell"]
+    holds = [c for c in calls.values() if c["verb"] == "hold"]
+    # Each kind is there with the figures that must not move, so that equality below says something.
+    assert any(c["order"] and c["order"]["shares"] and c["order"]["limit"] for c in buys)
+    assert all(c["limit"] and c["target"] and c["long_term_from"] == "2026-06-03" for c in buys)
+    assert all(c["facts"]["rank"] for c in buys + holds)
+    assert any(c["order"] and c["order"]["shares"] for c in sells)
+    assert any(c["short"] for c in holds) and any(c["tax"] and c["tax"]["waits"] for c in sells)
+    young = [c["short"] for c in holds] + [c["tax"]["waits"] for c in sells if c["tax"]]
+    assert {w["long_term_from"] for waits in young for w in waits or []} == {"2026-01-07"}
+    assert before["slot"] and before["slots"] == 12 and before["kept"] is not None
+
+    rig = make_rig(ist(day, 9, 14))
+    closes = {isin: Decimal(c["facts"]["close"]) for isin, c in calls.items() if "facts" in c}
+    prices = {
+        isin: c * (Decimal("0.5") if n % 2 else 2) for n, (isin, c) in enumerate(closes.items())
+    }
+    rig.limits.bands = {
+        isin: CircuitLimits(p, p * 3) if n % 2 else CircuitLimits(p / 3, p)
+        for n, (isin, p) in enumerate(prices.items())
+    }
+    rig.until_phase("live")
+    rig.clock.now = ist(day, 9, 15)
+    rig.upstox.push({key(isin): traded(rig.clock.now, float(p)) for isin, p in prices.items()})
+    rig.step_until(lambda: all(circuit(rig, isin) for isin in prices))
+    assert {circuit(rig, isin) for isin in prices} == {"upper", "lower"}
+    assert {isin: rig.prices()[Symbol("isin", isin)] for isin in prices} == prices
+
+    after = test_today_api.get(clean_ops, noon)["day"]
+    assert [c["stock"]["isin"] for c in after["calls"]] == list(calls)
+    for call in after["calls"]:
+        assert call == calls[call["stock"]["isin"]]
+    assert after == before
+    assert stored() == body

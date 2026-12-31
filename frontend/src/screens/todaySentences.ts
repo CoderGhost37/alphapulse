@@ -3,7 +3,7 @@ import type { BuyLater, CallState, DayWaiting, NoCallWhy, Regime, Today, TodayBu
 import { formatAboutInr, formatInr, formatIstClock, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf, changeBetween, type ChangeBetween } from '../lib/format'
 import type { LiveView } from '../api/live'
 import type { LiveAlert, Watched } from '../lib/liveAlerts'
-import { priceLabel, sameBasis, shownPrice, type Shown } from '../lib/shownPrice'
+import { basisOf, isTrading, priceLabel, sameBasis, shownPrice, type Shown } from '../lib/shownPrice'
 import { DAILY_BACKTEST, DAILY_BACKTEST_LIMITS } from './strategySentences'
 
 /** Every sentence Today shows, one function per sentence. */
@@ -355,7 +355,7 @@ function highReason(fromHigh: string): string {
 function highMeaning(fromHigh: string, sector: string | null): string {
   if (new Big(fromHigh).abs().gt(1)) return ''
   const banks = sector === 'banks' ? ' There were too few banks near their high to judge them on their own.' : ''
-  return ` That is no reason to skip it: in the backtest, leaving out stocks this near their high did not make more money, and buying only those made less.${banks}`
+  return ` That is no reason to skip it: in the backtest, skipping stocks within 1% of their high did not reliably improve returns, and buying only stocks within 3% of it made less.${banks}`
 }
 
 function against(a: string, b: string): string {
@@ -692,7 +692,7 @@ export function priceNow(call: Priced, day: TodayDay, view: LiveView): Shown {
 /** A call with the close it was made at. */
 type Priced = TodaySale | TodayBuy | TodayHold
 
-/** How far the price is from the close the calls and their estimates use. Null at that close, on an earlier day's calls, and when a split or bonus moved the price. */
+/** How far the price is from the close the calls and their estimates use. Null at that close, on an earlier day's calls, and unless NSE's previous close shows that the two prices compare. */
 export function sinceClose(call: Priced, shown: Shown, view: LiveView, stale: boolean): ChangeBetween | null {
   if (stale || shown.kind === 'close' || !sameBasis(view.quotes[`isin:${call.stock.isin}`], call.facts.close)) return null
   return changeBetween(call.facts.close, shown.price)
@@ -714,18 +714,21 @@ export function holdWorthNow(call: TodayHold, shown: Shown, view: LiveView, stal
   return sinceClose(call, shown, view, stale) === null ? null : new Big(call.held).times(shown.price).toString()
 }
 
-/** A trade older than this may be behind the market, as in a halt or a circuit, so it gives no verdict. */
+/** A trade this old may be behind the market, as in a halt or a circuit, so it gives no verdict. */
 const FRESH_MS = 2 * 60_000
 
 /** Whether the price now is within a buy's limit: `within`, `above`, or why that cannot be judged. */
-export type Verdict = 'within' | 'above' | 'no_trade' | 'basis'
+export type Verdict = 'within' | 'above' | 'no_trade' | 'ahead' | 'moved' | 'unknown'
 
 /** The verdict on a buy, or null when none is due: it waits or is done, the day is not today's, the market is not open by the calendar and by NSE, or the feed is not live. */
 export function buyVerdict(call: TodayBuy, shown: Shown, view: LiveView, stale: boolean): Verdict | null {
   if (stale || call.order === null || call.progress?.state === 'done') return null
-  if (!view.open || shown.kind !== 'live' || view.feed?.status?.nse !== 'NORMAL_OPEN') return null
-  if (!sameBasis(view.quotes[`isin:${call.stock.isin}`], call.facts.close)) return 'basis'
-  if (view.now - Date.parse(shown.tradedAt) > FRESH_MS) return 'no_trade'
+  if (!isTrading(view) || shown.kind !== 'live') return null
+  const basis = basisOf(view.quotes[`isin:${call.stock.isin}`], call.facts.close)
+  if (basis !== 'same') return basis
+  const age = view.now - Date.parse(shown.tradedAt)
+  if (age < 0) return 'ahead'
+  if (age >= FRESH_MS) return 'no_trade'
   return new Big(shown.price).lte(call.order.limit) ? 'within' : 'above'
 }
 
@@ -733,7 +736,9 @@ export const VERDICT: Record<Verdict, string> = {
   within: 'Within limit now',
   above: 'Above limit now',
   no_trade: 'No trade in the last 2 minutes: check the price in Groww',
-  basis: 'Its previous close changed, as after a split or bonus: do not use this limit today',
+  ahead: 'Its trade time is ahead of this device’s clock: check the price in Groww',
+  moved: 'Its previous close changed, as after a split or bonus: do not use this limit today',
+  unknown: 'NSE’s previous close is missing, so this limit may be from before a split or bonus: check it in Groww first',
 }
 
 /** What to do with the verdict, in the detail. */

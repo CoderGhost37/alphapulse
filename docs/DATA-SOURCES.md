@@ -15,7 +15,7 @@ The job names are the keys of `JOBS` in `backend/src/alphapulse/jobs/registry.py
 | | FII and DII flows in the cash market. | `fii_dii` | `backend/src/alphapulse/upstox/fii_dii.py` |
 | | News headings, summaries and links. Never the article. | `news_upstox` | `backend/src/alphapulse/news/jobs.py`, `backend/src/alphapulse/upstox/news.py` |
 | | The token's expiry, with one market status read. | `upstox_token_check` | `backend/src/alphapulse/upstox/token_check.py` |
-| | The day's upper and lower circuit limits of the followed names, from the full quote route (`/v2/market-quote/quotes`): one request for all of them, at most 25 a trading day. | The `feed` process. | `backend/src/alphapulse/circuits.py`, `backend/src/alphapulse/upstox/client.py` |
+| | The day's upper and lower circuit limits of the followed names, from the full quote route (`/v2/market-quote/quotes`): one request for all of them, counted, and at most 25 a trading day. | The `feed` process. | `backend/src/alphapulse/circuits.py`, `backend/src/alphapulse/upstox/client.py` |
 | Upstox market data socket | Live quotes of the followed names, and closed minute candles of watchlist names. | The `feed` process. | `backend/src/alphapulse/upstox/market_feed.py` |
 | Groww API | The demat's holdings. The app sends Groww its login and its holdings read, and nothing else. | `groww_holdings` | `backend/src/alphapulse/groww/sync.py`, `backend/src/alphapulse/groww/client.py` |
 | AMFI | `NAVAll.txt`, with every scheme and NAV. | `amfi_nav` | `backend/src/alphapulse/amfi/nav_job.py` |

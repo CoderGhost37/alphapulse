@@ -7,7 +7,9 @@ the session gate runs again. This process holds no Upstox token and only reads R
 
 The feed follows every name he holds, so the quotes' keys would list his holdings. A stream
 opened while the portfolio is locked carries only the indices and the names followed for a
-reason other than holding them.
+reason other than holding them. The login and the unlock are read again at every flush, before
+anything is sent. When either has changed the stream ends, after a last `snapshot` without his
+holdings if only the unlock ended, so an expiry or a lock in another tab takes at most a flush.
 """
 
 import logging
@@ -17,14 +19,16 @@ from datetime import timedelta
 from typing import Annotated, Literal
 
 import anyio
+from anyio.to_thread import run_sync
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from alphapulse.auth_api import BookVisible
+from alphapulse.auth_api import Access, BookVisible, access_now
 from alphapulse.feed_api import FeedOut, feed_out
 from alphapulse.live import CircuitSide, Quote, Symbol, listen
 from alphapulse.models import Instrument
@@ -80,9 +84,13 @@ class FeedEvent(BaseModel):
 LiveEvent = Annotated[SnapshotEvent | QuotesEvent | FeedEvent, Field(discriminator="type")]
 
 
-def _nameable(request: Request, book_visible: BookVisible) -> frozenset[str] | None:
-    """The ISINs a stream may carry, read once as it opens. None for every ISIN."""
-    if book_visible:
+def _opened_with(request: Request, book_visible: BookVisible) -> Access:
+    return Access(logged_in=access_now(request).logged_in, book_visible=book_visible)
+
+
+def _nameable(request: Request, access: Access) -> frozenset[str] | None:
+    """The ISINs a stream may carry. None for every ISIN."""
+    if access.book_visible:
         return None
     with Session(request.app.state.engine) as db:
         return frozenset(
@@ -122,15 +130,17 @@ router = APIRouter(prefix="/api", tags=["live"])
 
 @router.get("/live", response_class=EventSourceResponse, dependencies=[Depends(_stream_slot)])
 async def stream_live(
-    request: Request, nameable: Annotated[frozenset[str] | None, Depends(_nameable)]
+    request: Request, opened_with: Annotated[Access, Depends(_opened_with)]
 ) -> AsyncIterator[LiveEvent]:
     relay: Relay = request.app.state.relay
     try:
         async with listen(request.app.state.live_redis) as listener:
+            nameable = await run_sync(_nameable, request, opened_with)
             feed = feed_out(await listener.status())
-            yield SnapshotEvent(
-                type="snapshot", quotes=_quotes_out(await listener.quotes(), nameable), feed=feed
-            )
+            quotes = _quotes_out(await listener.quotes(), nameable)
+            if await run_sync(access_now, request) != opened_with:
+                return
+            yield SnapshotEvent(type="snapshot", quotes=quotes, feed=feed)
             now = anyio.current_time()
             end = now + relay.lifetime.total_seconds()
             flush_at = now + relay.flush.total_seconds()
@@ -143,6 +153,17 @@ async def stream_live(
                 if now < flush_at:
                     continue
                 flush_at = now + relay.flush.total_seconds()
+                access = await run_sync(access_now, request)
+                if access != opened_with:
+                    # The browser keeps what it was sent until a snapshot replaces it.
+                    if access.logged_in and not access.book_visible:
+                        open_names = await run_sync(_nameable, request, access)
+                        yield SnapshotEvent(
+                            type="snapshot",
+                            quotes=_quotes_out(await listener.quotes(), open_names),
+                            feed=feed_out(await listener.status()),
+                        )
+                    return
                 changed = _quotes_out(pending, nameable)
                 pending = {}
                 if changed:
@@ -156,3 +177,5 @@ async def stream_live(
     except RedisError:
         # Ending the stream is enough: the browser reconnects and starts from a new snapshot.
         log.warning("the live stream lost Redis", exc_info=True)
+    except SQLAlchemyError:
+        log.warning("the live stream could not read who may see it, so it ended", exc_info=True)

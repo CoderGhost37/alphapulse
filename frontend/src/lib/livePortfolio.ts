@@ -26,7 +26,7 @@ function percentOf(part: Big, whole: Big): string | null {
   return whole.eq(0) ? null : places4(part.times(HUNDRED).div(whole))
 }
 
-/** The feed's price for a row, or null to keep the stored one: a fund, a sold holding, no newer trade, or prices that do not compare after a split or bonus. */
+/** The feed's price for a row, or null to keep the stored one: a fund, a sold holding, no newer trade, or prices not known to compare, as after a split or bonus. */
 function trade(row: Holding | WithoutLots, view: LiveView): Trade | null {
   if (row.isin === null || row.value === null || row.price?.kind !== 'close' || new Big(row.quantity).eq(0)) return null
   if ('pending_actions' in row && row.pending_actions.length > 0) return null

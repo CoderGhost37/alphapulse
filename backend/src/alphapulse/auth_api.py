@@ -5,6 +5,7 @@ for the routes that return Kushagra's book.
 """
 
 import math
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -118,6 +119,25 @@ def book_visible(request: Request) -> bool:
 
 
 BookVisible = Annotated[bool, Depends(book_visible)]
+
+
+@dataclass(frozen=True)
+class Access:
+    logged_in: bool
+    book_visible: bool
+
+
+def access_now(request: Request) -> Access:
+    """What the request's cookies open at this moment, for a response that outlives its gates.
+    It extends nothing, so an open stream does not keep a session alive.
+    """
+    with _db(request) as db:
+        return Access(
+            logged_in=auth.session_is_live(
+                db, request.cookies.get(auth.COOKIE_NAME), _now(request)
+            ),
+            book_visible=_portfolio_access(request, db).book_visible,
+        )
 
 
 def require_portfolio_unlock(visible: BookVisible) -> None:

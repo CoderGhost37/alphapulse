@@ -9,12 +9,17 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 from api_client import api_client, lock_portfolio
+from conftest import FakeClock
 from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 from test_news import follow
 
+from alphapulse import auth, live_api
 from alphapulse.api import create_app
+from alphapulse.auth_api import CSRF_HEADER, Access
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
 from alphapulse.live_api import Relay
 from alphapulse.settings import Settings
@@ -232,3 +237,93 @@ def test_a_stream_opened_while_the_portfolio_is_locked_carries_no_name_he_only_h
     assert {symbol: q["price"] for symbol, q in second["quotes"].items()} == {
         f"isin:{watched}": "413.00"
     }
+
+
+PASSWORD, LOCK = "a long login password", "book-lock"
+OPENED = datetime(2026, 11, 23, 4, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock(OPENED, step=timedelta(0))
+
+
+@pytest.fixture
+def browser(clean_ops: Engine, redis: Redis, clock: FakeClock) -> Iterator[TestClient]:
+    """A browser logged in with the portfolio unlocked. Every tab of it shares its cookies, so a
+    request made while a stream is open is another tab's.
+    """
+    with Session(clean_ops) as db:
+        auth.set_password(db, PASSWORD, OPENED, via="terminal")
+        auth.set_portfolio_lock(db, LOCK, OPENED, via="terminal")
+    app = create_app(Settings(auth_cookie_secure=False), clock=clock, relay=FAST)
+    with TestClient(app, headers={CSRF_HEADER: "1"}) as client:
+        for path, password in (("login", PASSWORD), ("portfolio/unlock", LOCK)):
+            answer = client.post(f"/api/auth/{path}", json={"password": password})
+            assert answer.status_code == 204
+        yield client
+
+
+def expire(clock: FakeClock, after: timedelta) -> None:
+    clock.now = OPENED + after
+
+
+@pytest.mark.parametrize("how", ["the unlock expires", "another tab locks"])
+def test_an_open_stream_stops_naming_his_holdings_when_the_unlock_ends(
+    clean_ops: Engine, browser: TestClient, redis: Redis, clock: FakeClock, how: str
+) -> None:
+    [watched] = follow(clean_ops, 1)
+    writer = LiveWriter(redis)
+    both = {RELIANCE: quote("1377.50"), Symbol("isin", watched): quote("412.00")}
+    writer.write_quotes(both, snapshot=True)
+
+    with browser.stream("GET", "/api/live") as response:
+        stream = events(response)
+        assert set(next(stream)["quotes"]) == {str(RELIANCE), f"isin:{watched}"}
+        expire(clock, auth.UNLOCK_LIFETIME - timedelta(seconds=1))
+        writer.write_quotes({RELIANCE: quote("1378.00")}, snapshot=False)
+        assert set(next(stream)["quotes"]) == {str(RELIANCE)}
+
+        if how == "another tab locks":
+            assert browser.post("/api/auth/portfolio/lock").status_code == 204
+        else:
+            expire(clock, auth.UNLOCK_LIFETIME)
+        writer.write_quotes({RELIANCE: quote("1380.00")}, snapshot=False)
+        # The last snapshot replaces what the browser holds, and then the stream is over.
+        [last] = stream
+
+    assert last["type"] == "snapshot"
+    assert set(last["quotes"]) == {f"isin:{watched}"}
+    with browser.stream("GET", "/api/live") as response:
+        assert set(next(events(response))["quotes"]) == {f"isin:{watched}"}
+
+
+@pytest.mark.parametrize("how", ["the session expires", "another tab logs out"])
+def test_an_open_stream_ends_with_nothing_more_when_the_login_ends(
+    browser: TestClient, redis: Redis, clock: FakeClock, how: str
+) -> None:
+    with browser.stream("GET", "/api/live") as response:
+        stream = events(response)
+        next(stream)
+        if how == "another tab logs out":
+            assert browser.post("/api/auth/logout").status_code == 204
+        else:
+            expire(clock, auth.SESSION_LIFETIME)
+        LiveWriter(redis).write_quotes({RELIANCE: quote("1380.00")}, snapshot=False)
+        assert list(stream) == []
+
+    assert browser.get("/api/live").status_code == 401
+
+
+def test_an_open_stream_ends_when_the_unlock_cannot_be_read_again(
+    browser: TestClient, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(_: object) -> Access:
+        raise OperationalError("select", {}, Exception("the database is down"))
+
+    with browser.stream("GET", "/api/live") as response:
+        stream = events(response)
+        next(stream)
+        monkeypatch.setattr(live_api, "access_now", unreadable)
+        LiveWriter(redis).write_quotes({RELIANCE: quote("1380.00")}, snapshot=False)
+        assert list(stream) == []

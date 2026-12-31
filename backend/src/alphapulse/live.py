@@ -79,6 +79,7 @@ class CircuitRead(BaseModel, frozen=True):
 
     day: date
     next_at: AwareDatetime
+    tries: int = Field(ge=0, description="Requests made this day, an upper bound after a loss.")
     # Every ISIN the last answered request named, so one Upstox has no limits for is not asked
     # for again and again.
     asked: frozenset[str] = frozenset()
