@@ -2,7 +2,7 @@ import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
-import { AUTH_STATE, dropPortfolioReads, hidePortfolio, loginPath, showsPortfolio, useAuthState, usePortfolioAccess } from '../api/auth'
+import { AUTH_STATE, dropPortfolioReads, hideIfExpired, hidePortfolio, loginPath, showsPortfolio, useAuthState, usePortfolioAccess } from '../api/auth'
 import { setPortfolioLockedHandler, setUnauthorizedHandler } from '../api/client'
 import { setBookHiddenHandler } from '../api/live'
 import { Button } from '../components/Button'
@@ -17,6 +17,7 @@ import { ThemeToggle } from './ThemeToggle'
 
 /** Only Today, Holdings and the market prices have a live stream, which tells of a lock within a second. This tells every other screen. */
 const ACCESS_POLL_MS = 60_000
+const EXPIRY_CHECK_MS = 1_000
 
 export function AppShell() {
   const { theme, toggleTheme } = useTheme()
@@ -50,13 +51,39 @@ export function AppShell() {
   }, [navigate, queryClient])
 
   useEffect(() => {
-    setPortfolioLockedHandler(() => void queryClient.invalidateQueries({ queryKey: AUTH_STATE }))
-    return () => setPortfolioLockedHandler(null)
+    const hide = () => hidePortfolio(queryClient)
+    setPortfolioLockedHandler(hide)
+    setBookHiddenHandler(hide)
+    return () => {
+      setPortfolioLockedHandler(null)
+      setBookHiddenHandler(null)
+    }
   }, [queryClient])
 
+  // The end of an unlock is known, so it needs no answer from the api. The clock is read every
+  // second because one long timer runs late after the device sleeps.
+  const unlockedUntil = auth.data?.unlocked_until ?? null
   useEffect(() => {
-    setBookHiddenHandler(() => hidePortfolio(queryClient))
-    return () => setBookHiddenHandler(null)
+    if (unlockedUntil === null) return
+    const check = () => hideIfExpired(queryClient)
+    check()
+    const timer = setInterval(check, EXPIRY_CHECK_MS)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [unlockedUntil, queryClient])
+
+  // The query client reads the login state again when the page becomes visible, but not when its
+  // window only gets the focus back.
+  useEffect(() => {
+    const recheck = () => {
+      hideIfExpired(queryClient)
+      void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+    }
+    window.addEventListener('focus', recheck)
+    return () => window.removeEventListener('focus', recheck)
   }, [queryClient])
 
   // However the lock was learned, by then the gates have taken the portfolio's screens down.

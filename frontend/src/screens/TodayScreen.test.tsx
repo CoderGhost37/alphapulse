@@ -784,6 +784,106 @@ describe('Today with live prices', () => {
     expect(screen.queryByText(/RELIANCE/)).not.toBeInTheDocument()
   })
 
+  describe('once access ends and the login state can no longer be read', () => {
+    const NOW = Date.parse('2026-12-23T10:30:00+05:30')
+    let down: boolean
+    let todayStatus: number
+    let authReads: number
+
+    async function showUnlocked(until: string) {
+      down = false
+      todayStatus = 200
+      authReads = 0
+      vi.stubGlobal('fetch', async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/auth/state') {
+          authReads += 1
+          return down ? json({ detail: 'Down.' }, 500) : json({ ...UNLOCKED, unlocked_until: until })
+        }
+        if (path === '/api/today') return todayStatus === 200 ? json(today()) : json({ detail: 'Unlock the portfolio to see this.' }, todayStatus)
+        return json({})
+      })
+      const app = renderApp('/')
+      await shown()
+      return app
+    }
+
+    async function expectHidden({ queryClient }: ReturnType<typeof renderApp>) {
+      expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+      await vi.waitFor(() => expect(queryClient.getQueryData(TODAY)).toBeUndefined())
+      expect(document.body).not.toHaveTextContent(/RELIANCE|1,235|49 of 130|6,13,749/)
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+      vi.setSystemTime(NOW)
+    })
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+    it('hides his calls when the unlock’s own end passes, and keeps them hidden', async () => {
+      const app = await showUnlocked('2026-12-23T10:32:00+05:30')
+      down = true
+      await pass(Date.parse('2026-12-23T10:31:55+05:30') - Date.now())
+      expect(row('RELIANCE')).toBeInTheDocument()
+      await pass(7_000)
+      await expectHidden(app)
+      await pass(125_000)
+      await expectHidden(app)
+    })
+
+    it.each([
+      ['the page becomes visible', () => document.dispatchEvent(new Event('visibilitychange'))],
+      ['the window gets the focus', () => window.dispatchEvent(new Event('focus'))],
+    ])('hides them at once when %s after the end, as when the device slept through it', async (_, wake) => {
+      const app = await showUnlocked('2026-12-23T10:32:00+05:30')
+      down = true
+      // The clock moves on and no timer has run.
+      vi.setSystemTime(Date.parse('2026-12-23T10:40:00+05:30'))
+      await act(async () => {
+        wake()
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(screen.getByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+      await expectHidden(app)
+    })
+
+    it('hides them on a 423 before that end', async () => {
+      const app = await showUnlocked('2026-12-23T21:30:00+05:30')
+      down = true
+      todayStatus = 423
+      await act(() => app.queryClient.refetchQueries({ queryKey: TODAY }))
+      await expectHidden(app)
+      await pass(125_000)
+      await expectHidden(app)
+    })
+
+    it('stays locked, without asking again and again, when the api’s clock is behind and still says unlocked', async () => {
+      const app = await showUnlocked('2026-12-23T10:32:00+05:30')
+      await pass(Date.parse('2026-12-23T10:32:02+05:30') - Date.now())
+      await expectHidden(app)
+      const reads = authReads
+      await pass(30_000)
+      await expectHidden(app)
+      expect(authReads - reads).toBeLessThanOrEqual(1)
+    })
+  })
+
+  it('reads the login state again when the window gets the focus, and hides his calls if another tab locked', async () => {
+    let state = UNLOCKED
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const path = new URL(request.url).pathname
+      if (path === '/api/auth/state') return json(state)
+      return path === '/api/today' ? json(today()) : json({})
+    })
+    renderApp('/')
+    await shown()
+    state = { ...UNLOCKED, portfolio_unlocked: false, unlocked_until: null }
+    act(() => void window.dispatchEvent(new Event('focus')))
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(screen.queryByText(/RELIANCE/)).not.toBeInTheDocument()
+  })
+
   describe('as time passes', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })

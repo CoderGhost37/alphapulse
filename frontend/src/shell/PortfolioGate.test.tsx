@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthState } from '../api/auth'
 import { fundPicks } from '../test/picks'
 import { renderApp } from '../test/renderApp'
@@ -74,6 +74,16 @@ function stubApi(state: AuthState, answers: Record<string, unknown> = {}): Api {
 function mainNav() {
   return within(screen.getByRole('navigation', { name: 'Main' }))
 }
+
+// The unlock of these tests runs to 21:30 IST that day.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-24T10:00:00+05:30'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('a locked portfolio', () => {
   it.each(GATED)('shows the unlock card at %s and asks the api for nothing else', async (path, label) => {
@@ -224,12 +234,9 @@ describe('an unlocked portfolio', () => {
 })
 
 describe('a portfolio locked from another tab', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   it.each(['/alerts', '/portfolio/tax'])('is hidden at %s, which has no live stream, within a minute', async (path) => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-11-24T10:00:00+05:30'))
     const api = stubApi(UNLOCKED, { '/api/suggestions': { counts: {}, suggestions: [] } })
     const { queryClient } = renderApp(path)
     await waitFor(() => expect(api.asked.length).toBeGreaterThan(0))

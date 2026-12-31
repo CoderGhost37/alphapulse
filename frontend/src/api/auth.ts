@@ -14,15 +14,23 @@ function detail(error: unknown): string | null {
   return null
 }
 
+/** Whether the unlock in a login state has run out by this device's clock. */
+function expired({ unlocked_until }: AuthState): boolean {
+  return unlocked_until !== null && Date.parse(unlocked_until) <= Date.now()
+}
+
+/** The login state. An unlock already past its end reads as locked, so an answer that was slow or a clock that differs from the api's cannot open the portfolio again. */
+async function readAuthState(): Promise<AuthState> {
+  const { data } = await api.GET('/api/auth/state')
+  if (!data) throw new Error('The login state could not be read.')
+  return expired(data) ? { ...data, portfolio_unlocked: false, unlocked_until: null } : data
+}
+
 /** The login state, read again every `pollMs` when given. */
 export function useAuthState(pollMs?: number) {
   return useQuery({
     queryKey: AUTH_STATE,
-    queryFn: async (): Promise<AuthState> => {
-      const { data } = await api.GET('/api/auth/state')
-      if (!data) throw new Error('The login state could not be read.')
-      return data
-    },
+    queryFn: readAuthState,
     staleTime: 0,
     refetchInterval: pollMs ?? false,
   })
@@ -44,14 +52,7 @@ export function useLogin() {
         throw new LoginRefusedError(detail(error) ?? `The login failed (HTTP ${response.status}).`)
       }
       queryClient.removeQueries()
-      return queryClient.fetchQuery({
-        queryKey: AUTH_STATE,
-        queryFn: async () => {
-          const { data } = await api.GET('/api/auth/state')
-          if (!data) throw new Error('The login state could not be read.')
-          return data
-        },
-      })
+      return queryClient.fetchQuery({ queryKey: AUTH_STATE, queryFn: readAuthState })
     },
   })
 }
@@ -108,14 +109,20 @@ function markLocked(queryClient: QueryClient) {
 }
 
 /**
- * What to do when the live stream says this browser may not see the portfolio, as when the unlock
- * ran out or another tab locked it. It hides first and then asks the api, so a failed read of the
+ * What to do once the api says this browser may not see the portfolio, by a live snapshot or a 423,
+ * or the unlock's own end has passed. It hides first and then asks the api, so a failed read of the
  * login state cannot leave the portfolio on the page.
  */
 export function hidePortfolio(queryClient: QueryClient) {
   const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
   if (state?.portfolio_lock_set && !state.portfolio_unlocked) return
   markLocked(queryClient)
+}
+
+/** Hides the portfolio once its unlock has run out, whether or not the api can be reached. */
+export function hideIfExpired(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
+  if (state && expired(state)) hidePortfolio(queryClient)
 }
 
 /** Drops everything read while the portfolio showed, since any of it may hold the portfolio, and reads what is still on screen again. */

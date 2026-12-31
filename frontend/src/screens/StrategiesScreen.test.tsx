@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FundBacktestMonth, FundSelectionResult } from '../api/backtesting'
+import { AUTH_STATE } from '../api/auth'
 import { TODAY } from '../api/today'
 import { renderApp } from '../test/renderApp'
 import { fundConviction, fundPicks } from '../test/picks'
@@ -54,7 +55,7 @@ function stub({ unlocked = true, trendStatus = 200, todays = today(), todayStatu
     const json = (body: unknown, status = 200) => Response.json(body, { status })
     switch (url.pathname) {
       case '/api/auth/state':
-        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked, unlocked_until: null })
+        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked && todayStatus() !== 423, unlocked_until: null })
       case '/api/trendcalm':
         if (trendStatus !== 200) return json({ detail: 'No run of Trend 20 is stored yet.' }, trendStatus)
         return json(url.searchParams.get('rule') === 'midcap20' ? midcapPage() : page())
@@ -201,35 +202,17 @@ describe('Strategies', () => {
 
     status = 423
     await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
-    await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 423'))
-    expect(live.queryByRole('table')).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    await waitFor(() => expect(queryClient.getQueryData(TODAY)).toBeUndefined())
 
-    // A later failure must not bring the cached orders back; only a good read does.
-    status = 500
-    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
-    await waitFor(() => expect(live.getByRole('alert')).toHaveTextContent('HTTP 500'))
-    expect(live.queryByRole('table')).not.toBeInTheDocument()
-
-    // Nor does leaving the tab and coming back.
+    // Leaving the tab and coming back does not show them, and an unlock reads them again.
     await act(() => router.navigate('/strategies'))
     await act(() => router.navigate('/strategies/daily-calls'))
-    const again = within(await screen.findByRole('region', { name: 'Live signals' }))
-    expect(again.queryByRole('table')).not.toBeInTheDocument()
-
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
     status = 200
-    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
-    expect(await again.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
-
-    // A cache entry made after the old one was evicted starts its count again, and still shows.
-    status = 423
-    await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
-    await waitFor(() => expect(again.queryByRole('table')).not.toBeInTheDocument())
-    status = 200
-    await act(() => router.navigate('/strategies'))
-    act(() => queryClient.removeQueries({ queryKey: TODAY }))
-    await act(() => router.navigate('/strategies/daily-calls'))
-    const fresh = within(await screen.findByRole('region', { name: 'Live signals' }))
-    expect(await fresh.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
+    await act(() => queryClient.refetchQueries({ queryKey: AUTH_STATE }))
+    expect(await screen.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
   })
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
