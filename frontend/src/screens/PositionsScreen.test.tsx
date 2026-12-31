@@ -181,7 +181,7 @@ describe('Positions', () => {
     expect(screen.queryByText('₹0.00')).not.toBeInTheDocument()
   })
 
-  it('keeps the holdings on screen when a later read fails, with a way to ask again', async () => {
+  it('keeps the holdings when a later read fails, as an old reading with nothing live, and can ask again', async () => {
     stubApi(read())
     const { queryClient } = renderApp('/portfolio/positions')
     await screen.findByRole('table', { name: 'Each holding' })
@@ -190,6 +190,10 @@ describe('Positions', () => {
     void queryClient.refetchQueries({ queryKey: POSITIONS })
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'Each holding' })).toBeInTheDocument()
+    expect(screen.getByText(/^These figures were read .* and could not be refreshed since\.$/)).toBeInTheDocument()
+    expect(screen.getByText('The calls and stop lines are of 2 Jun 2025.')).toBeInTheDocument()
+    expect(screen.getByText('Last trade 2 Jun 2025, 10:01:00 IST')).toBeInTheDocument()
+    expect(screen.queryByText(/The market is open|^Live ·/)).not.toBeInTheDocument()
   })
 })
 

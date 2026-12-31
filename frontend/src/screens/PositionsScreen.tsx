@@ -24,8 +24,11 @@ import {
   leftOutNote,
   longTermLine,
   marketLine,
+  notLive,
   priceLabel,
   sharesLine,
+  staleCallsLine,
+  staleLine,
   stopLine,
   stopNote,
   stopsNote,
@@ -282,8 +285,15 @@ function Totals({ read }: { read: Positions }) {
   )
 }
 
-function Read({ read }: { read: Positions }) {
-  const meta = [marketLine(read), syncedLine(read), incompleteLine(read), callsFromLine(read)].filter((line) => line !== null)
+/** `staleSince` is when a reading that could not be refreshed was read, null for a current one. */
+function Read({ read, staleSince }: { read: Positions; staleSince: number | null }) {
+  const stale = staleSince !== null
+  const meta = [
+    stale ? staleLine(staleSince) : marketLine(read),
+    syncedLine(read),
+    incompleteLine(read),
+    stale ? staleCallsLine(read) : callsFromLine(read),
+  ].filter((line) => line !== null)
   if (read.positions.length === 0 && !read.incomplete_sync) return <EmptyState icon={Briefcase} title={WORDS.empty} />
   return (
     <>
@@ -294,21 +304,21 @@ function Read({ read }: { read: Positions }) {
       </div>
       <Totals read={read} />
       <Card title={WORDS.holdings}>
-        <DataTable caption={WORDS.holdings} columns={COLUMNS} rows={read.positions} rowKey={(p) => p.isin} stacked />
+        <DataTable caption={WORDS.holdings} columns={COLUMNS} rows={stale ? read.positions.map(notLive) : read.positions} rowKey={(p) => p.isin} stacked />
       </Card>
     </>
   )
 }
 
 export function PositionsScreen() {
-  const { data, isPending, isError, isFetching, refetch } = usePositions()
+  const { data, dataUpdatedAt, isPending, isError, isFetching, refetch } = usePositions()
   return (
     <Page>
       <PageHeader title={WORDS.page} description={WORDS.description} />
       {isPending && <LoadingSkeleton shapes={['summary', 'table']}>{WORDS.loading}</LoadingSkeleton>}
       {isError && <LoadFailed message={WORDS.failed} onRetry={() => void refetch()} retrying={isFetching} />}
       {data === null && !isError && <LoadFailed message={WORDS.locked} onRetry={() => void refetch()} retrying={isFetching} />}
-      {data && <Read read={data} />}
+      {data && <Read read={data} staleSince={isError ? dataUpdatedAt : null} />}
     </Page>
   )
 }

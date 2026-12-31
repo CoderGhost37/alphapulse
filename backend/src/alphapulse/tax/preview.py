@@ -90,9 +90,9 @@ from alphapulse.tax.profile import TaxProfile, tax_profile
 from alphapulse.tax.rules import SECTION_112, SECTION_SLAB, Rule, stored_rules
 from alphapulse.tax.setoff import Charge, YearItem, YearTax, year_tax
 
-# The two largest ids a transaction can have, so neither collides with a stored one and both sell
-# after every sale already entered for their day: first the sale of the oldest units, then the
-# previewed one.
+# Above every id Postgres can give a transaction, so neither collides with a stored one, and both
+# sell after every sale already entered for their day: first the sale of the oldest units, then
+# the previewed one.
 EARLIER_SALE = TransactionId(2**63 - 2)
 PREVIEW_SALE = TransactionId(2**63 - 1)
 WAIT_WINDOW_DAYS = 60
