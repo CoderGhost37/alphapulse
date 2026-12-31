@@ -182,12 +182,23 @@ def _exemption(year: YearView) -> Decimal:
     return with_sales - without
 
 
-def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], on: date) -> PlanTax:
-    """The tax of selling each of `sales` from `account` on `on`, worked together."""
+def plan_tax(
+    session: Session,
+    account: Account,
+    sales: Sequence[PlannedSale],
+    on: date,
+    realised: dict[int, list[RealisedItem]] | None = None,
+) -> PlanTax:
+    """The tax of selling each of `sales` from `account` on `on`, worked together. `realised`
+    caches each financial year's stored sells, as `preview.preview` does.
+    """
     rules = stored_rules(session)
     profile, _ = tax_profile(session)
     year = financial_year(on)
-    sells: list[RealisedItem] = realised_items(session, rules, year)
+    years = {} if realised is None else realised
+    if year not in years:
+        years[year] = realised_items(session, rules, year)
+    sells = years[year]
 
     results: dict[int, SaleTax] = {}
     estimable: dict[int, tuple[_Holding, PlannedSale, list[Classified]]] = {}

@@ -93,6 +93,7 @@ PORTFOLIO_ROUTES = {
     ("GET", "/api/audit-log"),
     ("POST", "/api/trendcalm/advice"),
     ("GET", "/api/today"),
+    ("GET", "/api/positions"),
     ("GET", "/api/overview"),
     ("GET", "/api/mutual-funds/advice"),
     ("PUT", "/api/mutual-funds/goals/{bucket}"),

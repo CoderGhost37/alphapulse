@@ -49,7 +49,7 @@ def _percent(part: Decimal, whole: Decimal) -> Decimal | None:
         return (part / whole * 100).quantize(PERCENT, ROUND_HALF_EVEN)
 
 
-def _closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[date, Decimal]]:
+def closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[date, Decimal]]:
     """Each instrument's newest daily close before the session of its latest one. Nothing is
     stored between an instrument's latest close and the newest of all, so the answer is one of
     its two newest rows before that.
@@ -125,7 +125,7 @@ def day_changes(session: Session, rows: Iterable[HoldingValue]) -> dict[int, Day
         for row in held
         if row.price is not None and row.price.kind is PriceKind.NAV
     }
-    before_close = _closes_before(session, closes)
+    before_close = closes_before(session, closes)
     before_nav = _navs_before(session, navs)
     found: dict[int, DayChange | str] = {}
     for row in held:

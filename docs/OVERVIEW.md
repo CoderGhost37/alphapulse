@@ -154,7 +154,7 @@ The sidebar has ten entries.
 | Strategies | One tab per tested strategy: Trend 20, Midcap Trend 20, Fund picks, Bought more, Daily calls and the sector model. Each tab shows what the strategy says now (its live signals) beside its backtest results, and links to its full page. The Daily calls tab is Today's rule and sits behind the portfolio lock. |
 | Backtesting | A printable comparison of stock selections, the Trend 20 portfolio replay, and historical and forward sector rankings. |
 | Mutual funds | A verdict on each fund he holds in a folio, with why and when, his four goals, and the funds the rule picks for each goal. |
-| Portfolio | Holdings, with each share's and ETF's value and gain at the live price when there is one (value only without a known cost; XIRR stays at the stored closes), the Groww trade export and the mutual fund statement (CAS) uploads, and the Tax tab with tax lots, the sell preview and realised gains. |
+| Portfolio | Holdings, with the Groww trade export and the mutual fund statement (CAS) uploads; Positions, how each Groww holding has done since he bought it, with Today's stop line and call, its return against the Nifty 50 and Nifty 500 and the tax of selling it today, priced live during a session; and the Tax tab with tax lots, the sell preview and realised gains. |
 | Market | The Nifty 50 strip, FII and DII flows, and the News tab. |
 | Alerts | The inbox of suggestions and reminders. |
 | Settings | Settings, the System tab with jobs and connections, and the Advanced tab. |

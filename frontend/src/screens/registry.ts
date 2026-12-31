@@ -11,6 +11,7 @@ import { MarketScreen } from './MarketScreen'
 import { MutualFundsScreen } from './MutualFundsScreen'
 import { NewsScreen } from './NewsScreen'
 import { OverviewScreen } from './OverviewScreen'
+import { PositionsScreen } from './PositionsScreen'
 import { RulesScreen } from './RulesScreen'
 import { SectorsScreen } from './SectorsScreen'
 import { SettingsScreen } from './SettingsScreen'
@@ -97,6 +98,7 @@ export const ENTRIES: readonly Entry[] = [
     icon: Briefcase,
     tabs: [
       { id: 'holdings', label: 'Holdings', component: HoldingsScreen, locked: true },
+      { id: 'positions', segment: 'positions', label: 'Positions', component: PositionsScreen, locked: true },
       { id: 'tax', segment: 'tax', label: 'Tax', component: TaxDeskScreen, locked: true },
     ],
   },
