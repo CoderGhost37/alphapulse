@@ -7,6 +7,7 @@ then add a `Job(...)` below. Schedules are crontab lines in IST.
 from collections.abc import Mapping
 from datetime import timedelta
 
+from alphapulse.alerts.build import live_alerts
 from alphapulse.amfi.nav_job import amfi_nav
 from alphapulse.amfi.ter_job import amfi_ter
 from alphapulse.daily.store import daily_calls
@@ -285,13 +286,27 @@ JOBS: Mapping[str, Job] = {
             name="suggestions",
             description="Builds a suggestion for each new rule event, for a job whose latest run "
             "failed and for an Upstox token 14, 3 or 1 days before its expiry and on the day, "
-            "and delivers each to the in-app inbox. A source that already has a suggestion "
-            "adds nothing. With the Telegram bot set up, copies each open suggestion of the "
-            "last day there.",
+            "and an alert for each of today's stop-met sales, holdings near Today's exit and "
+            "top buys that wait for a slot, read from the stored Today day; delivers each to "
+            "the in-app inbox. A source that already has a suggestion adds nothing. With the "
+            "Telegram bot set up, copies each open suggestion of the last day there; with the "
+            "Grok Bot webhook set up, sends it each urgent alert, and from 16:00 IST the "
+            "day's other alerts in one digest.",
             # Every five minutes, so an evening's events and a failed run reach the inbox soon
             # after they are stored.
             schedule="*/5 * * * *",
             run=build_suggestions,
+        ),
+        Job(
+            name="live_alerts",
+            description="Reads the feed's latest quote of each holding from Redis, asking no "
+            "broker, and writes an alert for one 8% or more from the previous close, once a "
+            "stock and day, unless a split, bonus or demerger is ex that day. Then sends what is "
+            "due: Telegram's copies and Grok Bot's urgent alerts at once, its digest from 16:00.",
+            # Every minute of the session, so a big move is sent within about a minute.
+            schedule="* 9-15 * * mon-fri",
+            run=live_alerts,
+            trading_days_only=True,
         ),
         Job(
             name="picks_plan",

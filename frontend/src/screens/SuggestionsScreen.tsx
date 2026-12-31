@@ -18,13 +18,14 @@ import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
-import { formatInr, formatIstDate, formatIstDateTime } from '../lib/format'
+import { Change } from '../components/Change'
+import { formatInr, formatIstDate, formatIstDateTime, formatShares } from '../lib/format'
 import { BOOK_NAMES, comparisonText, describeCondition, evidenceCalculation } from './ruleLabels'
 import styles from './SuggestionsScreen.module.css'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const STATES: readonly SuggestionState[] = ['open', 'snoozed', 'acted', 'dismissed']
-const KINDS: readonly SuggestionKind[] = ['rule', 'data_health', 'fund_picks']
+const KINDS: readonly SuggestionKind[] = ['alert', 'rule', 'data_health', 'fund_picks']
 
 const STATE_NAMES: Record<SuggestionState, string> = {
   open: 'Open',
@@ -37,6 +38,7 @@ const KIND_NAMES: Record<SuggestionKind, string> = {
   rule: 'Rules',
   data_health: 'Data health',
   fund_picks: 'Fund picks',
+  alert: 'Holdings and buys',
 }
 
 /** What a reminder's list names, by the input that is due. */
@@ -46,7 +48,7 @@ const INPUT_ITEMS: Record<string, string> = {
   rbi_policy: "RBI's page",
 }
 
-const CHANNEL_NAMES = { in_app: 'in app', telegram: 'on Telegram' } as const
+const CHANNEL_NAMES = { in_app: 'in app', telegram: 'on Telegram', grok_bot: 'to Grok Bot' } as const
 
 type Show = (calculation: Calculation) => void
 
@@ -236,6 +238,104 @@ function HealthWorking({ suggestion }: { suggestion: Suggestion }) {
   )
 }
 
+/** The figures behind an alert, as they were when it was built. */
+function AlertWorking({ suggestion }: { suggestion: Suggestion }) {
+  const alert = suggestion.alert
+  if (!alert) return null
+  switch (alert.alert) {
+    case 'stop_met':
+      return (
+        <dl className={styles.facts}>
+          <div>
+            <dt>Close on {formatIstDate(alert.prices_session)}</dt>
+            <dd className="tabular">{formatInr(alert.close)}</dd>
+          </div>
+          <div>
+            <dt>50-day average</dt>
+            <dd className="tabular">{formatInr(alert.ema50)}</dd>
+          </div>
+          <div>
+            <dt>200-day average</dt>
+            <dd className="tabular">{formatInr(alert.ema200)}</dd>
+          </div>
+          <div>
+            <dt>Today sells</dt>
+            <dd className="tabular">{alert.shares > 0 ? formatShares(alert.shares) : 'None yet: the sale waits'}</dd>
+          </div>
+          <div>
+            <dt>See it on</dt>
+            <dd>
+              <Link to="/" className={styles.link}>
+                Today
+              </Link>
+            </dd>
+          </div>
+        </dl>
+      )
+    case 'drop_out_risk':
+      return (
+        <dl className={styles.facts}>
+          <div>
+            <dt>Rank</dt>
+            <dd className="tabular">
+              {alert.rank ?? '—'}, sold past {alert.sell_rank}
+            </dd>
+          </div>
+          {alert.traded_place != null && (
+            <div>
+              <dt>By traded value</dt>
+              <dd className="tabular">
+                {alert.traded_place} of {alert.pool}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Read at the close of</dt>
+            <dd>{formatIstDate(alert.prices_session)}</dd>
+          </div>
+        </dl>
+      )
+    case 'big_move':
+      return (
+        <dl className={styles.facts}>
+          <div>
+            <dt>Price</dt>
+            <dd className="tabular">{formatInr(alert.price)}</dd>
+          </div>
+          <div>
+            <dt>From the previous close of {formatInr(alert.previous_close)}</dt>
+            <dd>
+              <Change kind="percent" value={alert.change_pct} />
+            </dd>
+          </div>
+        </dl>
+      )
+    case 'buy_blocked':
+      return (
+        <dl className={styles.facts}>
+          <div>
+            <dt>Rank</dt>
+            <dd className="tabular">{alert.rank}</dd>
+          </div>
+          <div>
+            <dt>Fresh money for one slot</dt>
+            <dd className="tabular">{formatInr(alert.money_needed)}</dd>
+          </div>
+          <div>
+            <dt>Buys</dt>
+            <dd className="tabular">
+              {formatShares(alert.shares)} at the {formatInr(alert.limit)} limit
+            </dd>
+          </div>
+          <div>
+            <dt>Slots</dt>
+            <dd className="tabular">All {alert.slots} taken</dd>
+          </div>
+        </dl>
+      )
+  }
+}
+
 function Moves({ suggestion }: { suggestion: Suggestion }) {
   const move = useMoveSuggestion()
   const confirm = useConfirmAction()
@@ -329,6 +429,7 @@ function SuggestionItem({ suggestion, specs, show }: { suggestion: Suggestion; s
       <p className={styles.action}>{suggestion.action}</p>
       <RuleWorking suggestion={suggestion} specs={specs} show={show} />
       <HealthWorking suggestion={suggestion} />
+      <AlertWorking suggestion={suggestion} />
       <StateLine suggestion={suggestion} />
       <p className={styles.delivery}>
         Built {formatIstDateTime(suggestion.created_at)}
@@ -387,7 +488,7 @@ export function SuggestionsScreen() {
     <Page>
       <PageHeader
         title="Alerts"
-        description="What your rules and the data health checks ask you to consider, open first and newest first. Each opens the rule and the numbers behind it. You place every order yourself."
+        description="What your rules, Today's alerts on your holdings and buys, and the data health checks ask you to consider, open first and newest first. Each opens the numbers behind it. You place every order yourself."
       />
       <Card title="Inbox" description="Snooze one to put it away for a while, dismiss it, or mark that you acted on it yourself.">
         <Filter label="State" values={STATES} chosen={state} names={STATE_NAMES} counts={data?.counts} onChoose={setState} />

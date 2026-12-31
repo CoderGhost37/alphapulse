@@ -1,0 +1,111 @@
+"""Alerts written once each as a suggestion in the Alerts inbox, from which every channel sends
+them. The key (`detail.key`) is one per type, IST day and stock, so building again adds nothing.
+
+- From today's stored Today day, once it is built: a holding Today sells because its trend
+  turned down at the close, a holding that came near the sell rank or the pool's edge, and a
+  top buy that waits for a slot. They read the stored calls and never change one.
+- From the feed's latest quotes during the session: a holding far from the previous close.
+  The feed's one socket already follows every holding, so this asks no broker for anything.
+"""
+
+from collections.abc import Iterable, Mapping
+from datetime import datetime, timedelta
+
+from redis import Redis
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from alphapulse.alerts import derive
+from alphapulse.alerts.detail import ALERT, Alert, key
+from alphapulse.alerts.words import action, headline
+from alphapulse.clock import IST
+from alphapulse.daily import store as days
+from alphapulse.holdings.broker import broker_book
+from alphapulse.jobs.job import JobContext
+from alphapulse.live import LiveReader, Quote, Symbol
+from alphapulse.models import Instrument, Suggestion
+from alphapulse.models.enums import SuggestionKind, SuggestionState
+from alphapulse.picks.plan_store import split_days
+from alphapulse.settings import Settings
+from alphapulse.suggestions.channels import deliver, deliver_grok, notify
+
+
+def _write(session: Session, alerts: Iterable[Alert], now: datetime) -> int:
+    added = 0
+    for alert in alerts:
+        found = key(alert)
+        if session.scalar(select(Suggestion.id).where(Suggestion.key == found)) is not None:
+            continue
+        suggestion = Suggestion(
+            kind=SuggestionKind.ALERT,
+            key=found,
+            headline=headline(alert),
+            action=action(alert),
+            detail=ALERT.dump_python(alert, mode="json"),
+            created_at=now,
+            state=SuggestionState.OPEN,
+            state_changed_at=now,
+        )
+        session.add(suggestion)
+        session.flush()
+        notify(session, suggestion, now)
+        added += 1
+    return added
+
+
+def _read(stored: days.Stored) -> derive.Stored:
+    return derive.Stored(stored.day, stored.body.pool, stored.body.traded)
+
+
+def from_day(session: Session, now: datetime) -> int:
+    """The alerts of today's stored day, in the caller's transaction. None before it is built."""
+    today = now.astimezone(IST).date()
+    stored = days.stored_on(session, today)
+    if stored is None:
+        return 0
+    current = _read(stored)
+    before = days.previous(session, today)
+    then = None if before is None else _read(before)
+    return _write(
+        session,
+        [
+            *derive.stops(current),
+            *derive.drop_outs(current, then),
+            *derive.blocked_buys(current, then),
+        ],
+        now,
+    )
+
+
+def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote]) -> int:
+    """The big moves among his holdings at Groww's latest sync, in the caller's transaction."""
+    broker = broker_book(session)
+    if broker is None:
+        return 0
+    ids = [i for i, s in broker.snapshots.items() if s.quantity > 0]
+    rows = session.scalars(select(Instrument).where(Instrument.id.in_(ids))).all()
+    today = now.astimezone(IST).date()
+    actions = split_days(session, ids, today - timedelta(days=1), today, days.COUNT_ACTIONS)
+    held = [derive.Holding(r.isin, r.symbol or r.name, r.name) for r in rows]
+    by_isin = {s.code: q for s, q in quotes.items() if s.kind == "isin"}
+    moved = frozenset(r.isin for r in rows if r.id in actions)
+    return _write(session, derive.big_moves(held, by_isin, today, moved), now)
+
+
+def live_alerts(context: JobContext) -> int:
+    """Writes the big moves the feed's quotes show, then sends what is due on every channel."""
+    settings = Settings()
+    redis = Redis.from_url(settings.redis_url, socket_timeout=2, socket_connect_timeout=2)
+    try:
+        quotes = LiveReader(redis).quotes()
+    finally:
+        redis.close()
+    # Committed before anything is sent, on a session of its own, as the suggestions job does.
+    with Session(context.engine) as session:
+        added = from_quotes(session, context.started_at, quotes)
+        session.commit()
+        return (
+            added
+            + deliver(session, settings, context.started_at)
+            + deliver_grok(session, settings, context.started_at)
+        )

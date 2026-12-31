@@ -75,10 +75,13 @@ Each secret is one line in a file under `~/code/alphapulse/.data/secrets/`, with
 | Upstox Analytics Token | `upstox_analytics_token` | worker, feed | `UPSTOX_ANALYTICS_TOKEN_FILE` |
 | Groww TOTP token and secret | `groww_totp_token`, `groww_totp_secret` | worker | `GROWW_TOTP_TOKEN_FILE`, `GROWW_TOTP_SECRET_FILE` |
 | Telegram bot token | `telegram_bot_token` | worker | `TELEGRAM_BOT_TOKEN_FILE` |
+| Grok Bot signing secret | `grok_webhook_secret` | worker | `GROK_WEBHOOK_SECRET_FILE` |
 | OpenAI API key | `openai_api_key` | worker | `OPENAI_API_KEY_FILE` |
 | FRED API key | `fred_api_key` | worker | `FRED_API_KEY_FILE` |
 
 `TELEGRAM_CHAT_ID` in `worker.env` is the id of Kushagra's own chat with the bot, `@AlphaPulse37Bot`. It is not a secret. Telegram is off only when both the token setting and the chat id are unset. With one set and not the other, each message fails and the inbox shows why.
+
+`GROK_WEBHOOK_URL` in `worker.env` is the HTTPS address of Kushagra's Grok Bot routine's webhook, and `APP_URL` is where he opens the app, for each alert's link. The URL stays out of the repo and every log, since it may carry the routine's own key. The Grok Bot channel is off when both the URL and the secret setting are unset; with one set and not the other, the first alert waiting says why in the inbox.
 
 For a local run that needs a secret, set the same setting to the file's path in that process's environment.
 
@@ -114,6 +117,58 @@ The token can send as the bot and read what is sent to the bot, and nothing else
 2. Write the new token over the file. Keep mode 600 and one line.
 3. In `backend/`, with `worker.env` loaded, run `uv run alphapulse telegram test`.
 
+### Set up or replace the Grok Bot webhook
+
+The secret signs each alert, so the routine can tell AlphaPulse's posts from anyone else's. It cannot read or change anything in the app.
+
+1. Make a secret of at least 32 characters, such as `openssl rand -hex 32`, and give the same value to the routine.
+2. Write it over `grok_webhook_secret`. Keep mode 600 and one line.
+3. Put the routine's HTTPS webhook in `GROK_WEBHOOK_URL` in `worker.env`, then run `systemctl --user restart alphapulse-worker`.
+
+The next alert goes out on the `suggestions` or `live_alerts` job's next run. Settings, Alert channels, turns Grok Bot or Telegram off per alert type.
+
+#### What the routine receives
+
+Each delivery is one `POST` with `Content-Type: application/json` and three headers:
+
+| Header | Value |
+|---|---|
+| `X-AlphaPulse-Timestamp` | Unix seconds when it was signed. |
+| `X-AlphaPulse-Delivery` | The delivery's id, the same on every retry: `alert-<suggestion id>` for an urgent alert, `digest-<IST date>-<hash>` for a digest. |
+| `X-Signature` | `sha256=` and the hex HMAC-SHA256, under the shared secret, of the timestamp, a `.`, and the exact body bytes. |
+
+To check a post, compute the HMAC of `<X-AlphaPulse-Timestamp>.<raw body>` with the secret, compare it with `X-Signature` in constant time, and refuse a timestamp more than 5 minutes old. Drop a delivery id already seen: a post whose answer was lost is sent again with the same id.
+
+The body:
+
+```json
+{
+  "schema": "alphapulse.alerts/1",
+  "delivery_id": "alert-412",
+  "delivery": "urgent",
+  "sent_at": "2026-12-31T09:05:12+05:30",
+  "alerts": [
+    {
+      "suggestion_id": 412,
+      "alert_type": "stop_met",
+      "symbol": "TATASTEEL",
+      "name": "Tata Steel Ltd",
+      "isin": "INE081A01020",
+      "headline": "TATASTEEL's trend turned down at the close, so Today sells it",
+      "action": "Its close and its 50-day average are both under its 200-day average, Today's exit. Today lists the sale for this session; check it and place it yourself.",
+      "numbers": {"trade_date": "2026-12-31", "prices_session": "2026-12-30", "close": "138.20", "ema50": "141.07", "ema200": "144.90", "rank": "34", "held": "120", "shares": "120"},
+      "created_at": "2026-12-31T09:05:00+05:30",
+      "link": "https://<APP_URL>/"
+    }
+  ]
+}
+```
+
+- `delivery` is `urgent` for a stop met or a big move, sent alone as soon as it is built, and `digest` for the rest, sent together in one post from 16:00 IST.
+- `alert_type` is `stop_met`, `drop_out_risk`, `big_move` or `buy_blocked`. Every value in `numbers` is a string, money included, so none passes through a float. Each type's fields are the `StopMet`, `DropOutRisk`, `BigMove` and `BuyBlocked` models in `backend/src/alphapulse/alerts/detail.py`; `buy_blocked` carries `money_needed`, the fresh money one slot of it takes at its limit with Groww's charges.
+- `link` is the screen it is about: Today for a stop met, a holding near the exit and a strong buy waiting, and Alerts for a big move. Without `APP_URL` it is the path alone.
+- Any 2xx answer counts as delivered. A 429, a 5xx or no answer is tried again after 1 and then 4 seconds; then the alert waits for the job's next run, for up to a day. Any other status is not tried again until the next run. The inbox shows each failure as `Grok Bot answered HTTP <status>`. No log line holds the URL, the secret or the body: only the delivery id and the suggestion ids.
+
 ### Set the login password and the portfolio lock
 
 Run these in `backend/` on the VPS, with `app.env` loaded. Each asks for the password twice at a hidden prompt.
@@ -126,6 +181,6 @@ Run these in `backend/` on the VPS, with `app.env` loaded. Each asks for the pas
 
 `compose.yaml` is the dev stack for the Mac. It runs Postgres, Redis, the migrations, `api`, `worker`, `feed` and the web app behind nginx on `127.0.0.1:8080`.
 
-`compose.vps.yaml` is an overlay for a VPS that runs Docker. The live VPS does not use it. The overlay removes the published database ports, turns on a database password, mounts each secret from `ALPHAPULSE_SECRETS_DIR`, which defaults to `/etc/alphapulse`, and takes `TELEGRAM_CHAT_ID` from the host's environment. To use it, run `docker compose -f compose.yaml -f compose.vps.yaml up -d --build`. Under Compose, set the login password with `docker compose exec api alphapulse auth set-password`.
+`compose.vps.yaml` is an overlay for a VPS that runs Docker. The live VPS does not use it. The overlay removes the published database ports, turns on a database password, mounts each secret from `ALPHAPULSE_SECRETS_DIR`, which defaults to `/etc/alphapulse`, and takes `TELEGRAM_CHAT_ID`, `GROK_WEBHOOK_URL` and `APP_URL` from the host's environment. To use it, run `docker compose -f compose.yaml -f compose.vps.yaml up -d --build`. Under Compose, set the login password with `docker compose exec api alphapulse auth set-password`.
 
 `backend/tests/test_processes.py` checks that `compose.vps.yaml` mounts each secret only into the process that may read it. Nothing checks the systemd env templates.

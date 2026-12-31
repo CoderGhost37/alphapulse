@@ -81,3 +81,32 @@ export function useConfirmAction() {
       ]),
   })
 }
+
+export type AlertChannels = components['schemas']['AlertChannelsOut']
+export type AlertType = components['schemas']['AlertType']
+
+const ALERT_CHANNELS = [...SUGGESTIONS, 'alert-channels'] as const
+
+/** Which channels each alert type goes out on besides the Alerts inbox. */
+export function useAlertChannels() {
+  return useQuery({
+    queryKey: ALERT_CHANNELS,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/api/suggestions/alert-channels')
+      if (error || !response.ok) throw new Error('The alert channels could not be loaded.')
+      return data
+    },
+  })
+}
+
+export function useSetAlertChannels() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (row: AlertChannels) => {
+      const { data, error, response } = await api.PUT('/api/suggestions/alert-channels', { body: { channels: [row] } })
+      if (error || !response.ok) throw refusal(error, 'The alert channels could not be saved.')
+      return data
+    },
+    onSuccess: (data) => queryClient.setQueryData(ALERT_CHANNELS, data),
+  })
+}

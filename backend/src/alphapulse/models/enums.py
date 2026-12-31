@@ -613,12 +613,14 @@ class RulePhase(StrEnum):
 
 class SuggestionKind(StrEnum):
     """What a suggestion was built from: a rule's event, a data-health check such as a failed
-    job or an Upstox token near its expiry, or a month of fund holdings ingested.
+    job or an Upstox token near its expiry, a month of fund holdings ingested, or an alert on a
+    holding or a Today buy (`alphapulse.alerts`).
     """
 
     RULE = "rule"
     DATA_HEALTH = "data_health"
     FUND_PICKS = "fund_picks"
+    ALERT = "alert"
 
 
 class SuggestionState(StrEnum):
@@ -633,10 +635,12 @@ class SuggestionState(StrEnum):
 
 
 class NotificationChannel(StrEnum):
-    """Where a suggestion is sent. The plan's Grok Bot channel is not built."""
+    """Where a suggestion is sent."""
 
     IN_APP = "in_app"
     TELEGRAM = "telegram"
+    # Kushagra's Grok Bot routine, through a signed webhook (`alphapulse.grok`).
+    GROK_BOT = "grok_bot"
 
 
 class NotificationStatus(StrEnum):

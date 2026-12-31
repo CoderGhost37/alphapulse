@@ -4,21 +4,29 @@ whether it arrived.
 The in-app inbox reads the suggestion's own row, so writing it delivers it. Telegram gets a
 short copy of every open suggestion from the last day that `wants_telegram` picks and it has not
 yet taken, a failed one included, so a message Telegram refused goes again on the job's next
-run. The plan's Grok Bot webhook is not built; when it is, Telegram keeps what Grok Bot does not
-accept.
+run. Grok Bot gets each alert (`alphapulse.alerts`) as signed JSON: a stop met or a big move as
+soon as it is built, the others together in one digest from `DIGEST_AT` IST. Kushagra chooses
+per alert type which of the two take it (`alerts.prefs`). A delivery is recorded once per
+suggestion and channel, so a retry never sends one that arrived.
 """
 
+import hashlib
 import logging
-from datetime import datetime, timedelta
-from typing import assert_never
+from collections.abc import Callable, Sequence
+from datetime import datetime, time, timedelta
+from typing import Any, assert_never
 
 import httpx2
 from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from alphapulse import telegram
-from alphapulse.clock import IST
+from alphapulse import grok, telegram
+from alphapulse.alerts import words
+from alphapulse.alerts.detail import ALERT, URGENT, Alert, BigMove, alert_type
+from alphapulse.alerts.prefs import Prefs, channel_prefs
+from alphapulse.clock import IST, Clock, utc_now
+from alphapulse.grok import GrokError
 from alphapulse.models import Notification, Suggestion
 from alphapulse.models.enums import (
     NotificationChannel,
@@ -42,6 +50,11 @@ TELEGRAM_WINDOW = timedelta(hours=24)
 # over the job's next runs.
 TELEGRAM_BATCH = 10
 WHERE = "Open Alerts in AlphaPulse for the detail."
+GROK_WINDOW = timedelta(hours=24)
+GROK_BATCH = 10
+# Half an hour after the close, when no order of the day can go in any more.
+DIGEST_AT = time(16, 0)
+SCHEMA = "alphapulse.alerts/1"
 
 
 def _record(
@@ -71,12 +84,30 @@ def notify(session: Session, suggestion: Suggestion, now: datetime) -> None:
     _record(session, suggestion, NotificationChannel.IN_APP, now)
 
 
-def wants_telegram(suggestion: Suggestion) -> bool:
+def _alert(suggestion: Suggestion) -> Alert | None:
+    if suggestion.kind is not SuggestionKind.ALERT or suggestion.detail is None:
+        return None
+    try:
+        return ALERT.validate_python(suggestion.detail)
+    except ValidationError:
+        return None
+
+
+def _chosen(suggestion: Suggestion, prefs: Prefs, channel: NotificationChannel) -> bool:
+    alert = _alert(suggestion)
+    # An alert this code cannot read is sent rather than lost.
+    return alert is None or channel in prefs[alert_type(alert)]
+
+
+def wants_telegram(suggestion: Suggestion, prefs: Prefs) -> bool:
     """The whole Telegram policy. Everything is in the inbox; this picks what also reaches his
     phone: the fund picks digest, his own rules' alerts, the Upstox login running out, the AMC files
-    only he can fetch, and failures of the jobs the picks depend on.
+    only he can fetch, failures of the jobs the picks depend on, and each alert type he left on
+    for Telegram.
     """
     match suggestion.kind:
+        case SuggestionKind.ALERT:
+            return _chosen(suggestion, prefs, NotificationChannel.TELEGRAM)
         case SuggestionKind.FUND_PICKS:
             try:
                 picks = message.MESSAGE.validate_python(suggestion.detail)
@@ -112,6 +143,9 @@ def telegram_text(suggestion: Suggestion) -> str:
     Never an order, and no figure of an event. A fund picks message names share counts and
     prices for him to place the order himself.
     """
+    alert = _alert(suggestion)
+    if alert is not None:
+        return "\n\n".join([suggestion.headline, words.figures(alert), suggestion.action, WHERE])
     if suggestion.kind is SuggestionKind.FUND_PICKS and suggestion.detail is not None:
         try:
             picks = message.MESSAGE.validate_python(suggestion.detail)
@@ -132,31 +166,40 @@ def telegram_text(suggestion: Suggestion) -> str:
     return "\n\n".join([*lines, suggestion.action, *tail, WHERE])
 
 
-def _pending(session: Session, now: datetime) -> list[Suggestion]:
-    # Open suggestions of the last day are few, so the policy runs here rather than in SQL.
-    found = session.scalars(
-        select(Suggestion)
-        .outerjoin(
-            Notification,
-            and_(
-                Notification.suggestion_id == Suggestion.id,
-                Notification.channel == NotificationChannel.TELEGRAM,
-            ),
+def _unsent(
+    session: Session, now: datetime, channel: NotificationChannel, window: timedelta
+) -> list[Suggestion]:
+    """Open suggestions of the last `window` the channel has not taken, a failed one included."""
+    return list(
+        session.scalars(
+            select(Suggestion)
+            .outerjoin(
+                Notification,
+                and_(
+                    Notification.suggestion_id == Suggestion.id,
+                    Notification.channel == channel,
+                ),
+            )
+            .where(
+                Suggestion.state == SuggestionState.OPEN,
+                Suggestion.created_at > now - window,
+                or_(Notification.id.is_(None), Notification.status == NotificationStatus.FAILED),
+            )
+            .order_by(Suggestion.id)
         )
-        .where(
-            Suggestion.state == SuggestionState.OPEN,
-            Suggestion.created_at > now - TELEGRAM_WINDOW,
-            or_(Notification.id.is_(None), Notification.status == NotificationStatus.FAILED),
-        )
-        .order_by(Suggestion.id)
     )
-    return [suggestion for suggestion in found if wants_telegram(suggestion)][:TELEGRAM_BATCH]
 
 
-def _claim(session: Session, suggestion: Suggestion) -> bool:
+def _pending(session: Session, now: datetime, prefs: Prefs) -> list[Suggestion]:
+    # Open suggestions of the last day are few, so the policy runs here rather than in SQL.
+    found = _unsent(session, now, NotificationChannel.TELEGRAM, TELEGRAM_WINDOW)
+    return [s for s in found if wants_telegram(s, prefs)][:TELEGRAM_BATCH]
+
+
+def _claim(session: Session, suggestion: Suggestion, channel: NotificationChannel) -> bool:
     """Locks the suggestion until its attempt is committed, and says whether it still needs
-    sending. Two jobs deliver, so one sending at the same moment skips it, or finds it sent once
-    the lock is free.
+    sending on `channel`. Three jobs deliver, so one sending at the same moment skips it, or
+    finds it sent once the lock is free.
     """
     locked = session.scalar(
         select(Suggestion.id)
@@ -168,7 +211,7 @@ def _claim(session: Session, suggestion: Suggestion) -> bool:
     sent = session.scalar(
         select(Notification.id).where(
             Notification.suggestion_id == suggestion.id,
-            Notification.channel == NotificationChannel.TELEGRAM,
+            Notification.channel == channel,
             Notification.status == NotificationStatus.DELIVERED,
         )
     )
@@ -194,7 +237,7 @@ def deliver(
         bot, unusable = None, str(error)
     if bot is None and unusable is None:
         return 0
-    pending = _pending(session, now)
+    pending = _pending(session, now, channel_prefs(session))
     if not pending:
         return 0
     if bot is None:
@@ -206,7 +249,7 @@ def deliver(
     tried = 0
     with telegram.open_telegram(bot, transport) as chat:
         for suggestion in pending:
-            if not _claim(session, suggestion):
+            if not _claim(session, suggestion, NotificationChannel.TELEGRAM):
                 continue
             tried += 1
             try:
@@ -220,5 +263,145 @@ def deliver(
                 )
                 break
             _record(session, suggestion, NotificationChannel.TELEGRAM, now)
+            session.commit()
+    return tried
+
+
+def _link(settings: Settings, alert: Alert) -> str:
+    """The screen the alert is about: Alerts for a big move, Today for the rest."""
+    path = "/alerts" if isinstance(alert, BigMove) else "/"
+    base = settings.app_url
+    return path if base is None else base.rstrip("/") + path
+
+
+def _numbers(alert: Alert) -> dict[str, str]:
+    """Every figure of the alert as a string, so no money passes through a float."""
+    skip = {"alert", "isin", "symbol", "name"}
+    found = {}
+    for name, value in ALERT.dump_python(alert, mode="json").items():
+        if name in skip or value is None:
+            continue
+        found[name] = str(value).lower() if isinstance(value, bool) else str(value)
+    return found
+
+
+def grok_item(settings: Settings, suggestion: Suggestion, alert: Alert) -> dict[str, Any]:
+    return {
+        "suggestion_id": suggestion.id,
+        "alert_type": alert.alert,
+        "symbol": alert.symbol,
+        "name": alert.name,
+        "isin": alert.isin,
+        "headline": suggestion.headline,
+        "action": suggestion.action,
+        "numbers": _numbers(alert),
+        "created_at": suggestion.created_at.astimezone(IST).isoformat(),
+        "link": _link(settings, alert),
+    }
+
+
+def grok_payload(
+    settings: Settings,
+    delivery: str,
+    kind: str,
+    items: Sequence[tuple[Suggestion, Alert]],
+    now: datetime,
+) -> dict[str, Any]:
+    return {
+        "schema": SCHEMA,
+        "delivery_id": delivery,
+        "delivery": kind,
+        "sent_at": now.astimezone(IST).isoformat(),
+        "alerts": [grok_item(settings, s, a) for s, a in items],
+    }
+
+
+def _digest_id(now: datetime, ids: Sequence[int]) -> str:
+    joined = ",".join(str(i) for i in sorted(ids)).encode()
+    day = now.astimezone(IST).date().isoformat()
+    return f"digest-{day}-{hashlib.sha256(joined).hexdigest()[:16]}"
+
+
+def _grok_pending(
+    session: Session, now: datetime, prefs: Prefs
+) -> tuple[list[tuple[Suggestion, Alert]], list[tuple[Suggestion, Alert]]]:
+    """The alerts Grok Bot has not taken that he left on for it: urgent ones, and the rest
+    once the digest is due.
+    """
+    urgent: list[tuple[Suggestion, Alert]] = []
+    digest: list[tuple[Suggestion, Alert]] = []
+    for suggestion in _unsent(session, now, NotificationChannel.GROK_BOT, GROK_WINDOW):
+        alert = _alert(suggestion)
+        if alert is None or NotificationChannel.GROK_BOT not in prefs[alert_type(alert)]:
+            continue
+        (urgent if alert_type(alert) in URGENT else digest).append((suggestion, alert))
+    if now.astimezone(IST).time() < DIGEST_AT:
+        digest = []
+    return urgent[:GROK_BATCH], digest
+
+
+def deliver_grok(
+    session: Session,
+    settings: Settings,
+    now: datetime,
+    *,
+    transport: httpx2.BaseTransport | None = None,
+    clock: Clock = utc_now,
+    sleep: Callable[[float], None] | None = None,
+) -> int:
+    """Sends Grok Bot each urgent alert on its own and, from `DIGEST_AT` IST, the rest in one
+    digest, committing each attempt as it is recorded so a later failure sends nothing twice.
+    Stops at the first delivery that fails and leaves the rest for the next run. Returns the
+    alerts it tried.
+    """
+    unusable: str | None = None
+    try:
+        webhook = grok.read_webhook(settings)
+    except GrokError as error:
+        webhook, unusable = None, str(error)
+    if webhook is None and unusable is None:
+        return 0
+    urgent, digest = _grok_pending(session, now, channel_prefs(session))
+    if not urgent and not digest:
+        return 0
+    if webhook is None:
+        first = (urgent or digest)[0][0]
+        _record(session, first, NotificationChannel.GROK_BOT, now, unusable)
+        session.commit()
+        log.warning("Grok Bot is not set up", extra={"reason": unusable})
+        return 1
+    batches = [("urgent", [item]) for item in urgent]
+    if digest:
+        batches.append(("digest", digest))
+    tried = 0
+    with grok.open_grok(webhook, clock, transport, sleep) as bot:
+        for kind, items in batches:
+            claimed = [(s, a) for s, a in items if _claim(session, s, NotificationChannel.GROK_BOT)]
+            if not claimed:
+                continue
+            tried += len(claimed)
+            # The same id on every retry of the same alerts, so the routine can drop a repeat.
+            delivery = (
+                f"alert-{claimed[0][0].id}"
+                if kind == "urgent"
+                else _digest_id(now, [s.id for s, _ in claimed])
+            )
+            try:
+                bot.send(grok_payload(settings, delivery, kind, claimed, now), delivery)
+            except GrokError as error:
+                for suggestion, _ in claimed:
+                    _record(session, suggestion, NotificationChannel.GROK_BOT, now, str(error))
+                session.commit()
+                log.warning(
+                    "Grok Bot did not take a delivery",
+                    extra={
+                        "delivery_id": delivery,
+                        "suggestion_ids": [s.id for s, _ in claimed],
+                        "reason": str(error),
+                    },
+                )
+                break
+            for suggestion, _ in claimed:
+                _record(session, suggestion, NotificationChannel.GROK_BOT, now)
             session.commit()
     return tried

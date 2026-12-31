@@ -161,7 +161,18 @@ The sidebar has ten entries.
 
 The Advanced tab lists the screens that stay outside the sidebar: Fund picks, Trend 20, Midcap Trend 20, Dossier, Funds, Watchlist, Rules, Sectors, Screen, Candidates and Journal. The first three are the strategies' full pages, at the same addresses as before: Fund picks has the top 25 stocks, the month's movers and the Bought more list; Trend 20 has its 20 stocks, what to do with the money he gives it in the 30 days after a review, its full record and the oil note; Midcap Trend 20 is laid out as Trend 20 is, with what the research found about it.
 
-The app also copies some suggestions to Telegram. Those are the monthly fund picks digest (which since 23 Dec 2026 points to Fund picks, not Today), rule events, an expiring Upstox token, the reminder for AMC files, and a failure of a job that the picks depend on.
+The app also copies some suggestions to Telegram. Those are the monthly fund picks digest (which since 23 Dec 2026 points to Fund picks, not Today), rule events, an expiring Upstox token, the reminder for AMC files, a failure of a job that the picks depend on, and the alerts below.
+
+Since 31 Dec 2026 Alerts also holds four alerts on his holdings and Today's buys. None changes a call, and none is an order.
+
+| Alert | When | Grok Bot |
+|---|---|---|
+| Stop met | Today sells a holding because its close and its 50-day average are both under its 200-day average. Written when the day's calls are built from the previous close. | At once |
+| Near the exit | A holding's rank first passes 50, on its way to the sell rank of 60, or it first comes within 20 places of the bottom of the 200 most traded. | Digest |
+| Big move | A holding trades 8% or more from the previous close during the session, from the feed's own quotes. Information only. Not raised on a split, bonus or demerger's ex-date. | At once |
+| Strong buy waiting | A buy ranked 5 or better first waits because every slot is taken, with the fresh money one slot of it takes at its limit. | Digest |
+
+Each alert is written once a stock and day, and each channel takes it once. Grok Bot, his own routine, gets each alert as signed JSON: the urgent ones alone, the others in one digest at 16:00 IST. Settings, Alert channels, turns Telegram or Grok Bot off for any alert type. A circuit hit waits for the feed to read circuit limits.
 
 ## What the app never does
 

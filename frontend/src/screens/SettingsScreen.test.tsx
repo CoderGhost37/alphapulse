@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Etf } from '../api/instruments'
 import type { SchemeClass, SchemeClassPage, TaxProfile, TaxRule } from '../api/tax'
 import type { ExitLoad } from '../api/exitLoads'
+import type { AlertChannels } from '../api/suggestions'
 import { renderApp } from '../test/renderApp'
 
 function json(body: unknown, status = 200) {
@@ -176,6 +177,13 @@ const EXIT_LOADS: ExitLoad[] = [
 
 type Handler = (request: Request) => Response | Promise<Response>
 
+const CHANNELS: AlertChannels[] = [
+  { alert: 'stop_met', telegram: true, grok_bot: true },
+  { alert: 'drop_out_risk', telegram: true, grok_bot: true },
+  { alert: 'big_move', telegram: true, grok_bot: true },
+  { alert: 'buy_blocked', telegram: true, grok_bot: true },
+]
+
 function fakeApi(overrides: Record<string, Handler> = {}) {
   const routes: Record<string, Handler> = {
     'GET /api/tax/profile': () => json(PROFILE),
@@ -183,6 +191,7 @@ function fakeApi(overrides: Record<string, Handler> = {}) {
     'GET /api/tax/schemes': () => json(SCHEMES),
     'GET /api/instruments/etfs': () => json(ETFS),
     'GET /api/exit-loads': () => json(EXIT_LOADS),
+    'GET /api/suggestions/alert-channels': () => json(CHANNELS),
     ...overrides,
   }
   const fetchMock = vi.fn(async (request: Request) => {
@@ -440,5 +449,27 @@ describe('Settings parts not built', () => {
     expect(screen.queryByText('Not available yet')).not.toBeInTheDocument()
     expect(screen.queryByText(/^Item \d+$/)).not.toBeInTheDocument()
     for (const title of ['Indicator defaults', 'Channels', 'Tokens']) expect(screen.queryByRole('region', { name: title })).not.toBeInTheDocument()
+  })
+})
+
+describe('Settings alert channels', () => {
+  it('turns one channel off for one alert type', async () => {
+    let body: unknown
+    fakeApi({
+      'PUT /api/suggestions/alert-channels': async (request) => {
+        body = await request.json()
+        return json(CHANNELS.map((row) => (row.alert === 'big_move' ? { ...row, telegram: false } : row)))
+      },
+    })
+    renderApp('/settings')
+    const channels = await card('Alert channels')
+    const box = await channels.findByRole('checkbox', { name: /^Telegram: Big move/ })
+
+    expect(box).toBeChecked()
+    await userEvent.click(box)
+
+    await waitFor(() => expect(channels.getByRole('checkbox', { name: /^Telegram: Big move/ })).not.toBeChecked())
+    expect(body).toEqual({ channels: [{ alert: 'big_move', telegram: false, grok_bot: true }] })
+    expect(channels.getByRole('checkbox', { name: /^Grok Bot: Big move/ })).toBeChecked()
   })
 })

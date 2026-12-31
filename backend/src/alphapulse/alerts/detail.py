@@ -1,0 +1,103 @@
+"""What an alert suggestion found, as its `detail` column stores it. Money and prices are
+`Decimal`, which the column and every payload carry as strings.
+"""
+
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+
+class AlertType(StrEnum):
+    STOP_MET = "stop_met"
+    DROP_OUT_RISK = "drop_out_risk"
+    BIG_MOVE = "big_move"
+    BUY_BLOCKED = "buy_blocked"
+
+
+# Sent on the Grok Bot channel as they are built. The others wait for the evening digest.
+URGENT = frozenset({AlertType.STOP_MET, AlertType.BIG_MOVE})
+
+
+class _Detail(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    isin: str
+    symbol: str
+    name: str
+
+
+class StopMet(_Detail):
+    """A holding's trend turned down at the close: Today v2's exit, so the day's calls sell it."""
+
+    alert: Literal["stop_met"] = "stop_met"
+    trade_date: date
+    prices_session: date
+    close: Decimal
+    ema50: Decimal
+    ema200: Decimal
+    rank: int | None
+    held: Decimal
+    # The shares the day's sale sells, 0 when every share that could go waits to turn long-term.
+    shares: int
+
+
+class DropOutRisk(_Detail):
+    """A holding came near an exit the rank or the pool sets, without reaching it."""
+
+    alert: Literal["drop_out_risk"] = "drop_out_risk"
+    trade_date: date
+    prices_session: date
+    rank: int | None
+    sell_rank: int
+    watch_rank: int
+    # Its place in the pool by traded value, 1 the most traded, and the pool's size. None in
+    # days built before the place was stored.
+    traded_place: int | None
+    pool: int
+    near_rank: bool
+    near_pool_edge: bool
+
+
+class BigMove(_Detail):
+    """A holding moved far from the previous close during the session. Information, no call."""
+
+    alert: Literal["big_move"] = "big_move"
+    day: date
+    price: Decimal
+    previous_close: Decimal
+    # Percent from the previous close, to two places.
+    change_pct: Decimal
+    threshold_pct: Decimal
+    circuit: Literal["upper", "lower"] | None = None
+
+
+class BuyBlocked(_Detail):
+    """A top-ranked Today buy that waits because every slot is taken."""
+
+    alert: Literal["buy_blocked"] = "buy_blocked"
+    trade_date: date
+    rank: int
+    # The `BuyLater` the day gave it.
+    why: str
+    limit: Decimal
+    shares: int
+    # The fresh money a slot of it would take at the limit, with Groww's buy charges.
+    money_needed: Decimal
+    slots: int
+
+
+Alert = Annotated[StopMet | DropOutRisk | BigMove | BuyBlocked, Field(discriminator="alert")]
+ALERT: TypeAdapter[Alert] = TypeAdapter(Alert)
+
+
+def alert_type(alert: Alert) -> AlertType:
+    return AlertType(alert.alert)
+
+
+def key(alert: Alert) -> str:
+    """One alert per event per IST day: the type, the day and the stock."""
+    day = alert.day if isinstance(alert, BigMove) else alert.trade_date
+    return f"alert:{alert.alert}:{day.isoformat()}:{alert.isin}"

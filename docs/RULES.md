@@ -18,7 +18,7 @@ When a check fails, fix the code. Do not weaken the check. Some checks keep a li
 ## Secrets
 
 - **Secrets never go in the repo, in `.env` or in a log.** gitleaks scans every commit, in CI and in the pre-commit hook.
-- **Each process reads only the secrets it needs.** The worker reads the broker secrets and API keys. The feed reads only the read-only Upstox token. The api reads none. `backend/tests/test_processes.py` checks what each Compose service mounts.
+- **Each process reads only the secrets it needs.** The worker reads the broker secrets, the API keys and the Grok Bot signing secret. The feed reads only the read-only Upstox token. The api reads none. `backend/tests/test_processes.py` checks what each Compose service mounts.
 - **Log with the standard `logging` module.** `alphapulse.logs` redacts known secret shapes. For a new shape, add a row to `REDACTION_RULES` and a case to `backend/tests/test_logs.py`.
 - **Ask for a secret with the `request_secret` tool.** Never ask for one in chat.
 
@@ -70,6 +70,7 @@ When a check fails, fix the code. Do not weaken the check. Some checks keep a li
 - **Word the Telegram digest only in `backend/src/alphapulse/picks/digest.py`.** When you change its words, raise `DIGEST_WORDING` in `backend/src/alphapulse/picks/message.py`, which sends the current month again.
 - **Name a Redis key only in `backend/src/alphapulse/live.py`.** Only `feed` writes those keys. Read them through `LiveReader`.
 - **Talk to Telegram only through `backend/src/alphapulse/telegram.py`.**
+- **Talk to Grok Bot only through `backend/src/alphapulse/grok.py`.** It signs every post and never logs the URL, the secret or the body.
 - **Read a PDF only with `pdf_text.read_pdf`.** Only `backend/src/alphapulse/documents/_pdfium_child.py` imports pypdfium2, which Ruff's TID251 rule enforces.
 - **Read a CAS only with `cas.statement.read_cas`.** Only `backend/src/alphapulse/cas/_casparser_child.py` imports casparser, which Ruff's TID251 rule enforces. The statement and its password go to the child on a pipe and are never written to disk, the raw store, a log, an error, an argument or an audit row. `backend/tests/test_cas_api.py` and `backend/tests/test_cas_statement.py` check where the password goes. casparser's warnings and the rows' descriptions can quote the file, so they leave the child only as fixed codes with numbers, and the parent logs nothing the child wrote; `backend/tests/test_cas_child.py` and `backend/tests/test_cas_statement.py` check it.
 - **Read an upload that must not touch disk with `http_body.memory_form` or `http_body.raw_body`.** FastAPI's `UploadFile` spools a large file to a temporary file.

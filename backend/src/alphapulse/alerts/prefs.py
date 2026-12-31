@@ -1,0 +1,62 @@
+"""Which channels each alert type goes out on, besides the in-app inbox, which takes every one.
+Kushagra sets them in Settings; until he does, every alert goes on every channel set up.
+"""
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from alphapulse.alerts.detail import AlertType
+from alphapulse.models import AuditLog, UserSettings
+from alphapulse.models.enums import NotificationChannel
+
+SETTINGS_KEY = "alert_channels"
+# The inbox is where an alert is written, so it cannot be turned off.
+CHOOSABLE = (NotificationChannel.TELEGRAM, NotificationChannel.GROK_BOT)
+
+Prefs = Mapping[AlertType, frozenset[NotificationChannel]]
+DEFAULT: Prefs = {t: frozenset(CHOOSABLE) for t in AlertType}
+
+
+def _json(prefs: Prefs) -> dict[str, Any]:
+    return {t.value: {c.value: c in prefs[t] for c in CHOOSABLE} for t in AlertType}
+
+
+def channel_prefs(session: Session) -> Prefs:
+    """The channels Kushagra chose per alert type. A type or channel he has not set is on."""
+    found = session.get(UserSettings, SETTINGS_KEY)
+    stored: dict[str, Any] = {} if found is None else found.value
+    return {
+        t: frozenset(c for c in CHOOSABLE if stored.get(t.value, {}).get(c.value, True) is True)
+        for t in AlertType
+    }
+
+
+def set_channel_prefs(session: Session, prefs: Prefs, *, now: datetime) -> None:
+    """Replace the choices in the caller's transaction, audited. The same choices again change
+    nothing.
+    """
+    before = channel_prefs(session)
+    if dict(before) == dict(prefs):
+        return
+    value = _json(prefs)
+    statement = insert(UserSettings).values(key=SETTINGS_KEY, value=value, updated_at=now)
+    session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[UserSettings.key], set_={"value": value, "updated_at": now}
+        )
+    )
+    session.add(
+        AuditLog(
+            occurred_at=now,
+            actor="user",
+            action="set_alert_channels",
+            entity_type="user_settings",
+            entity_id=SETTINGS_KEY,
+            before=_json(before),
+            after=value,
+        )
+    )
