@@ -7,23 +7,39 @@ calls built on Monday 2 Jun 2025 from Friday's closes. He holds stock 3, bought 
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+from pathlib import Path
 from typing import Any
 
 import pytest
 from api_client import api_client, lock_portfolio
 from conftest import FakeClock
-from ledger_seed import BUY, NOW, demat, entry, trade
+from ledger_seed import (
+    BUY,
+    GOLDBEES,
+    NOW,
+    close,
+    demat,
+    entry,
+    instrument,
+    listed_action,
+    trade,
+)
 from redis import Redis
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 from test_daily_store import MONDAY, at, close_of, ids, run, sync
 from trendcalm_seed import SIGNAL, isin, weekdays
 
 from alphapulse.api import create_app
 from alphapulse.clock import IST
+from alphapulse.holdings.broker import groww_account
+from alphapulse.holdings.day_change import closes_before
+from alphapulse.ledger.accounts import create_account
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
-from alphapulse.models import Instrument
+from alphapulse.models import Instrument, PriceBar
+from alphapulse.models.enums import AccountKind, AssetClass, ListedAction
 from alphapulse.settings import Settings
+from alphapulse.tax.plan import PlannedSale, plan_tax
 from alphapulse.tax.rules import sync_tax_rules
 from alphapulse.upstox.feed_wire import SegmentStatus
 
@@ -98,6 +114,36 @@ def paisa(value: Decimal) -> str:
     return str(value.quantize(Decimal("0.01"), ROUND_HALF_EVEN))
 
 
+def planned(engine: Engine, sales: dict[int, tuple[str, Decimal]]) -> Decimal | None:
+    """The tax of `sales` together on Monday, as Fund picks' plan works it."""
+    with Session(engine) as session:
+        account = groww_account(session)
+        assert account is not None
+        found = [PlannedSale(i, Decimal(q), price) for i, (q, price) in sales.items()]
+        tax = plan_tax(session, account, found, MONDAY).tax
+        return None if tax is None else tax.quantize(Decimal("0.01"))
+
+
+def bought(engine: Engine, k: int, on: date, quantity: str, price: str) -> None:
+    with Session(engine) as session:
+        account = groww_account(session)
+        assert account is not None
+        trade(session, account, isin(k), entry(BUY, on, quantity, price))
+        session.commit()
+
+
+def quoted(writer: LiveWriter, k: int, price: str, previous: str, when: datetime) -> None:
+    quote = Quote(
+        price=Decimal(price), previous_close=Decimal(previous), traded_at=when, quantity=1
+    )
+    writer.write_quotes({Symbol("isin", isin(k)): quote}, snapshot=False)
+    status(writer, Live(), when)
+
+
+def row(body: Any, k: int) -> Any:
+    return next(p for p in body["positions"] if p["isin"] == isin(k))
+
+
 def built(engine: Engine, groww_count: str = "10") -> None:
     with Session(engine) as session:
         iid = session.scalars(select(Instrument.id).where(Instrument.isin == isin(HELD))).one()
@@ -116,7 +162,7 @@ def test_without_a_groww_sync_nothing_is_tracked(clean_ops: Engine, redis: Redis
     body = get(at(MONDAY, 10))
     assert body["positions"] == []
     assert body["groww_synced_at"] is None
-    assert body["totals"]["value"] == "0.00"
+    assert body["totals"]["value"] is None and body["totals"]["tax"]["tax"] is None
 
 
 def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
@@ -127,7 +173,7 @@ def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
     assert body["market"]["open"] is True
     assert body["today_waiting"] is None and body["calls_from"] == "2025-06-02"
     (position,) = body["positions"]
-    close = close_of(ids, held, SIGNAL)
+    last = close_of(ids, held, SIGNAL)
     previous = close_of(ids, held, THURSDAY)
 
     assert position["reconciliation"] == "reconciled"
@@ -142,16 +188,20 @@ def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
     }
     assert position["price"]["basis"] == "close"
     assert position["price"]["day"] == "2025-05-30"
-    assert Decimal(position["price"]["price"]) == close
-    value = 10 * close
+    assert Decimal(position["price"]["price"]) == last
+    value = 10 * last
     assert position["value"] == paisa(value)
     assert position["gain"] == paisa(value - 1120)
     assert Decimal(position["gain_pct"]) == pct(value - 1120, Decimal(1120))
-    assert position["day_change"] == paisa(10 * (close - previous))
+    # The session has opened with no trade yet, so Friday's move is not the day's.
+    assert position["day_change"] is None and body["totals"]["day_change"] is None
+    early = get(at(MONDAY, 9, 5))
+    assert early["positions"][0]["day_change"] == paisa(10 * (last - previous))
+    assert early["totals"]["day_change"] == early["positions"][0]["day_change"]
+    assert early["totals"]["day_change_of"] == "2025-05-30"
 
     # Six shares bought on 1 Nov 2024 turn long-term on 2 Nov 2025, 153 days on.
     assert position["turning"] == [{"on": "2025-11-02", "days": 153, "quantity": "6"}]
-    assert position["long_term"] == "4"
 
     nifty50, nifty500 = position["versus"]
     for found, of in ((nifty50, nifty50_close), (nifty500, nifty500_close)):
@@ -159,12 +209,7 @@ def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
             Decimal(400) * of(SIGNAL) / of(FIRST_BUY) + Decimal(720) * of(SIGNAL) / of(SECOND_BUY)
         ).quantize(Decimal("0.01"), ROUND_HALF_EVEN)
         assert found["as_of"] == "2025-05-30"
-        assert Decimal(found["index_pct"]) == pct(twin - 1120, Decimal(1120))
-        assert Decimal(found["holding_pct"]) == pct(value - 1120, Decimal(1120))
-        assert Decimal(found["excess_pct"]) == Decimal(found["holding_pct"]) - Decimal(
-            found["index_pct"]
-        )
-        assert found["excess"] == paisa(value - twin)
+        assert Decimal(found["excess_pct"]) == pct(value - twin, Decimal(1120))
     assert (nifty50["index"], nifty500["index"]) == ("Nifty 50", "Nifty 500")
 
     # The call and the stop line are Today's own, read from the stored day.
@@ -176,22 +221,19 @@ def test_a_reconciled_holding_shows_its_entry_gain_index_stop_call_and_tax(
     assert position["call"]["rank"] == call["facts"]["rank"]
     assert position["stop"]["line"] == call["facts"]["exit_line"]
     line = Decimal(call["facts"]["exit_line"])
-    assert position["stop"]["distance"] == paisa(close - line)
-    # The line is shown to the paisa; the whole holding's fall uses it unrounded.
-    assert abs(Decimal(position["stop"]["to_line"]) - 10 * (close - line)) <= Decimal("0.05")
+    assert position["stop"]["distance"] == paisa(last - line)
     assert position["stop"]["met"] is (call["facts"]["trend"] == -1)
 
     tax = position["tax"]
     assert tax["refused"] is None and tax["tax"] is not None
-    gains = Decimal(tax["short_gain"]) + Decimal(tax["long_gain"])
-    assert gains == Decimal(position["gain"])
+    assert Decimal(tax["tax"]) == planned(clean_ops, {held: ("10", last)})
     totals = body["totals"]
     assert (totals["value"], totals["gain"], totals["invested"]) == (
         position["value"],
         position["gain"],
         "1120.00",
     )
-    assert totals["tax"]["tax"] == tax["tax"] and totals["tax_unestimated"] == 0
+    assert totals["tax"]["tax"] == tax["tax"] and totals["tax_left_out"] == 0
     assert totals["stops_met"] == (1 if position["stop"]["met"] else 0)
 
 
@@ -208,7 +250,8 @@ def test_an_unreconciled_holding_shows_its_value_and_withholds_its_cost(
     assert position["turning"] is None
     assert position["tax"]["tax"] is None and position["tax"]["refused"]
     totals = get(at(MONDAY, 10))["totals"]
-    assert (totals["without_entry"], totals["gain"], totals["invested"]) == (1, "0.00", "0.00")
+    assert (totals["gain_left_out"], totals["gain"], totals["invested"]) == (1, None, None)
+    assert (totals["tax_left_out"], totals["tax"]["tax"]) == (1, None)
 
 
 def test_a_live_quote_prices_the_holding_and_changes_no_call(
@@ -240,6 +283,13 @@ def test_a_live_quote_prices_the_holding_and_changes_no_call(
     assert stale["price"]["basis"] == "last_trade"
     assert Decimal(stale["price"]["price"]) == price
 
+    # After the close, before the day's bar is stored, the last trade stays the price.
+    status(writer, Live(), at(MONDAY, 16))
+    evening = get(at(MONDAY, 16))
+    assert evening["market"]["open"] is False
+    assert evening["positions"][0]["price"]["basis"] == "last_trade"
+    assert evening["positions"][0]["day_change"] == "12.50"
+
 
 def test_a_quote_no_newer_than_the_close_is_ignored_on_a_weekend(
     clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
@@ -260,3 +310,156 @@ def test_a_quote_no_newer_than_the_close_is_ignored_on_a_weekend(
     # Monday's calls are the newest stored; the weekend builds none.
     assert body["today_waiting"] == "not_trading_day"
     assert body["calls_from"] == "2025-06-02"
+
+
+def test_a_buy_after_groww_synced_withholds_the_cost_until_the_next_sync(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    built(clean_ops)
+    bought(clean_ops, HELD, date(2025, 6, 3), "5", "120")
+    (position,) = get(datetime(2025, 6, 3, 8, 0, tzinfo=IST))["positions"]
+    assert position["reconciliation"] == "reconciled"
+    assert position["entry"] is None and position["gain"] is None
+    assert "The lots hold 15 today and Groww's latest sync shows 10" in position["entry_missing"]
+    assert position["tax"]["tax"] is None
+
+
+def test_a_split_waiting_to_be_confirmed_withholds_every_figure_but_the_price(
+    clean_ops: Engine, held: int, redis: Redis, tmp_path: Path
+) -> None:
+    built(clean_ops)
+    with Session(clean_ops) as session:
+        stock = session.get_one(Instrument, held)
+        listed_action(session, tmp_path, stock, ListedAction.SPLIT, MONDAY, (1, 10))
+        session.commit()
+    body = get(at(MONDAY, 10))
+    (position,) = body["positions"]
+    assert position["price"] is not None and position["unsettled"]
+    assert (position["value"], position["gain"], position["entry"]) == (None, None, None)
+    assert position["stop"] is None and position["tax"]["tax"] is None
+    assert body["totals"]["value"] is None and body["totals"]["value_left_out"] == 1
+
+
+def test_a_buy_waits_for_a_close_of_its_own_day_before_the_index_comparison(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    bought(clean_ops, 5, MONDAY, "10", "150")
+    sync(clean_ops, at(MONDAY, 16), {held: "10", ids[5]: "10"})
+    quoted(writer, 5, "151", "149", at(MONDAY, 15, 29))
+    body = get(at(MONDAY, 17))
+    new = row(body, 5)
+    assert new["gain"] == "10.00"
+    assert [v["excess_pct"] for v in new["versus"]] == [None, None]
+    assert "waits for the close" in new["versus"][0]["reason"]
+    # The total compares the other holding alone, and says one is left out.
+    assert body["totals"]["versus"] == row(body, HELD)["versus"]
+    assert body["totals"]["versus_left_out"] == 1
+    # Only the new one traded on Monday, so the total is Monday's change alone.
+    assert body["totals"]["day_change"] == "20.00"
+    assert body["totals"]["day_change_left_out"] == 1
+
+
+def test_the_index_total_leaves_out_a_holding_priced_at_an_older_close(
+    clean_ops: Engine, held: int, ids: dict[int, int], redis: Redis
+) -> None:
+    bought(clean_ops, 5, FIRST_BUY, "10", "100")
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == ids[5],
+                PriceBar.starts_at >= datetime(2025, 5, 28, tzinfo=IST),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10", ids[5]: "10"})
+    body = get(at(MONDAY, 9, 5))
+    assert row(body, 5)["versus"][0]["as_of"] == "2025-05-27"
+    assert body["totals"]["versus"] == row(body, HELD)["versus"]
+    assert body["totals"]["versus_left_out"] == 1
+    assert body["totals"]["day_change"] == row(body, HELD)["day_change"]
+
+
+def test_selling_everything_uses_the_yearly_exemption_once(
+    clean_ops: Engine, held: int, ids: dict[int, int], redis: Redis
+) -> None:
+    sales = {}
+    for k in (5, 6):
+        bought(clean_ops, k, FIRST_BUY, "10000", "20")
+        sales[ids[k]] = ("10000", close_of(ids, ids[k], SIGNAL))
+    sync(clean_ops, at(MONDAY, 8, 52), {ids[5]: "10000", ids[6]: "10000"})
+    body = get(at(MONDAY, 10))
+    alone = [Decimal(row(body, k)["tax"]["tax"]) for k in (5, 6)]
+    assert alone == [planned(clean_ops, {i: sale}) for i, sale in sales.items()]
+    together = Decimal(body["totals"]["tax"]["tax"])
+    assert together == planned(clean_ops, sales)
+    assert together > sum(alone) > 0
+
+
+def test_gold_and_a_holding_with_no_trades_say_what_is_not_known(
+    clean_ops: Engine, held: int, ids: dict[int, int], redis: Redis
+) -> None:
+    with Session(clean_ops) as session:
+        gold = instrument(session, GOLDBEES, "GOLDBEES", AssetClass.GOLD)
+        close(session, gold, SIGNAL, "60.5")
+        # The same stock in another demat is not what Groww holds.
+        other = create_account(session, AccountKind.DEMAT, "Zerodha", "2", now=NOW)
+        trade(session, other, isin(5), entry(BUY, FIRST_BUY, "10", "100"))
+        session.commit()
+        gold_id = gold.id
+    bought_gold = {gold_id: "100", ids[5]: "10"}
+    with Session(clean_ops) as session:
+        account = groww_account(session)
+        assert account is not None
+        trade(session, account, GOLDBEES, entry(BUY, FIRST_BUY, "100", "50", stt_paid=False))
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), bought_gold)
+    run(clean_ops, at(MONDAY, 9))
+    body = get(at(MONDAY, 10))
+    metal = next(p for p in body["positions"] if p["isin"] == GOLDBEES)
+    assert (metal["gain"], metal["call"], metal["stop"]) == ("1050.00", None, None)
+    assert "hedge" in metal["call_missing"]
+    assert metal["tax"]["tax"] is not None
+    unknown = row(body, 5)
+    assert unknown["reconciliation"] == "no_lots" and unknown["value"] is not None
+    assert unknown["entry"] is None and "No trade" in unknown["entry_missing"]
+
+
+def test_with_redis_down_and_no_day_stored_it_shows_the_closes(
+    clean_ops: Engine, held: int, tmp_path: Path
+) -> None:
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10"})
+    settings = Settings(redis_url=f"unix://{tmp_path}/absent.sock")
+    clock = FakeClock(at(MONDAY, 10), step=timedelta(0))
+    with api_client(create_app(settings, clock=clock)) as client:
+        body = client.get("/api/positions").json()
+    assert body["market"]["redis_unreachable"] is True and body["calls_from"] is None
+    (position,) = body["positions"]
+    assert position["price"]["basis"] == "close" and position["gain"] is not None
+    assert position["call"] is None and position["stop"] is None
+
+
+def test_a_finished_order_says_so(clean_ops: Engine, ids: dict[int, int], redis: Redis) -> None:
+    everything = {i: "10" for k, i in ids.items() if k <= 20}
+    sync(clean_ops, at(MONDAY, 8, 52), everything)
+    run(clean_ops, at(MONDAY, 9))
+    clock = FakeClock(at(MONDAY, 9, 5), step=timedelta(0))
+    with api_client(create_app(Settings(), clock=clock)) as client:
+        calls = client.get("/api/today").json()["day"]["calls"]
+    buy = next(c for c in calls if c["verb"] == "buy" and c["order"] is not None)
+    with Session(clean_ops) as session:
+        stock = session.scalars(
+            select(Instrument.id).where(Instrument.isin == buy["stock"]["isin"])
+        ).one()
+    count = Decimal(buy["held"]) + buy["order"]["shares"]
+    sync(clean_ops, at(MONDAY, 16), everything | {stock: str(count)})
+    found = get(at(MONDAY, 17))["positions"]
+    position = next(p for p in found if p["isin"] == buy["stock"]["isin"])
+    assert (position["call"]["verb"], position["call"]["state"]) == ("buy", "done")
+
+
+def test_the_close_before_is_found_on_a_leap_day(session: Session) -> None:
+    stock = instrument(session, "INE002A01018", "RELIANCE")
+    close(session, stock, date(2028, 2, 28), "100")
+    close(session, stock, date(2028, 2, 29), "101")
+    found = closes_before(session, {stock.id: date(2028, 2, 29)})
+    assert found == {stock.id: (date(2028, 2, 28), Decimal(100))}

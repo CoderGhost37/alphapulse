@@ -6,26 +6,30 @@ import logging
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 
+from alphapulse.daily.rule import BuyLater, CallState, NoCallWhy, SaleLater
 from alphapulse.daily.store import DayWaiting
 from alphapulse.holdings.broker import Reconciliation
 from alphapulse.live import FeedStatus, LiveReader, Quote, Symbol
+from alphapulse.models.enums import AssetClass
 from alphapulse.positions.read import (
     Basis,
+    Entry,
     NoVersus,
     Position,
+    Stop,
     Totals,
-    Turning,
     Versus,
     track,
 )
 from alphapulse.screen_api import Exact
 from alphapulse.system_api import Db, IstDatetime, Now
-from alphapulse.tax.plan import PlanTax
+from alphapulse.tax.plan import AloneTax
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +73,9 @@ class PositionPriceOut(BaseModel):
     price: Exact
     traded_at: IstDatetime | None
     day: date = Field(description="The IST session of the price.")
-    previous: Exact | None = Field(description="What the day's change is from.")
+    previous: Exact | None = Field(
+        description="What the day's change is from. Null when the change is not today's."
+    )
 
 
 class PositionBuyOut(BaseModel):
@@ -87,13 +93,10 @@ class PositionEntryOut(BaseModel):
 
 class PositionVersusOut(BaseModel):
     index: str
-    holding_pct: Exact | None
-    index_pct: Exact | None
     excess_pct: Exact | None = Field(
-        description="The holding's return since its buys less the index's on the same rupees "
-        "and days, percentage points. At the stored close, never live."
+        description="The return since the buys less the index's on the same rupees and days, "
+        "percentage points. Both at the stored close of `as_of`, never live."
     )
-    excess: Exact | None = Field(description="The same in rupees.")
     as_of: date | None
     reason: str | None = Field(description="Why there is no comparison.")
 
@@ -103,21 +106,21 @@ class PositionStopOut(BaseModel):
     session: date
     distance: Exact = Field(description="The price shown less the line, a share.")
     distance_pct: Exact = Field(description="The distance against the price shown, percent.")
-    to_line: Exact = Field(description="The whole holding's fall to the line.")
     met: bool = Field(
-        description="At that close the close and the 50-day were both under the line, so "
-        "Today sells. A live price never sets it."
+        description="At the close of `session` the close and the 50-day were both under the "
+        "line. A live price never sets it."
     )
     under_now: bool = Field(description="The price shown is under the line. A note only.")
 
 
 class PositionCallOut(BaseModel):
-    verb: str = Field(description="`buy`, `sell`, `trim`, `hold` or `no_call`.")
+    verb: Literal["buy", "sell", "trim", "hold", "no_call"]
     rank: int | None = Field(description="The momentum rank on the day's Trend 20 board.")
     trade_date: date
     prices_session: date
-    later: str | None = Field(description="Why the sale or buy waits.")
-    why: str | None = Field(description="Why there is no call.")
+    state: CallState | None = Field(description="How far Groww shows the order done.")
+    later: SaleLater | BuyLater | None = Field(description="Why the sale or buy waits.")
+    why: NoCallWhy | None = Field(description="Why there is no call.")
 
 
 class PositionTurningOut(BaseModel):
@@ -128,33 +131,33 @@ class PositionTurningOut(BaseModel):
 
 class PositionTaxOut(BaseModel):
     tax: Exact | None = Field(
-        description="What selling it all today at the price shown adds to the year's tax. "
-        "Negative when it lowers it."
+        description="What selling today at the price shown adds to the year's tax. Negative "
+        "when it lowers it."
     )
-    short_gain: Exact | None
-    long_gain: Exact | None
     refused: str | None = Field(description="Why there is no estimate.")
-    wait_until: date | None = Field(
-        description="The first day short-term shares at a gain turn long-term, within 60 days."
-    )
-    wait_saves: Exact | None = Field(description="What waiting until then takes off the tax.")
-    note: str | None = Field(description="Why the tax profile's figures are left out.")
 
 
 class PositionOut(BaseModel):
     isin: str
     symbol: str | None
     name: str
-    asset_class: str
+    asset_class: AssetClass
     quantity: Exact = Field(description="Groww's count at its latest sync.")
     reconciliation: Reconciliation
     entry: PositionEntryOut | None
     entry_missing: str | None = Field(description="Why what it cost is not known.")
     price: PositionPriceOut | None
     value: Exact | None
+    unsettled: str | None = Field(
+        description="Why there is no value though there is a price: a split or bonus put the "
+        "count and the price on different bases."
+    )
     gain: Exact | None
     gain_pct: Exact | None
-    day_change: Exact | None
+    day_change: Exact | None = Field(
+        description="The change of the price's own session. Null once today's session has "
+        "opened and the price is older."
+    )
     day_change_pct: Exact | None
     versus: list[PositionVersusOut]
     stop: PositionStopOut | None
@@ -162,31 +165,34 @@ class PositionOut(BaseModel):
     call: PositionCallOut | None
     call_missing: str | None
     turning: list[PositionTurningOut] | None = Field(
-        description="Short-term shares, a day at a time, with when each turns long-term. "
-        "Null when what it cost or its tax term is not known."
+        description="Short-term shares, a day at a time, with when each turns long-term. Empty "
+        "when every share is long-term, null when what it cost or its tax term is not known."
     )
-    long_term: Exact | None
-    terms_missing: str | None
-    tax: PositionTaxOut | None = Field(description="Null without a price.")
+    turning_missing: str | None
+    tax: PositionTaxOut
 
 
 class PositionTotalsOut(BaseModel):
-    value: Exact
-    unpriced: int
-    invested: Exact = Field(description="Over the holdings with a known cost and a price.")
-    gain: Exact
+    """Each figure over the holdings that have it, null when none does."""
+
+    value: Exact | None
+    value_left_out: int
+    invested: Exact | None
+    gain: Exact | None
     gain_pct: Exact | None
-    without_entry: int = Field(description="Holdings whose cost is not known, left out of gain.")
-    day_change: Exact
+    gain_left_out: int
+    day_change: Exact | None
     day_change_pct: Exact | None
+    day_change_of: date | None = Field(description="The one session the changes are of.")
     day_change_left_out: int
     versus: list[PositionVersusOut]
+    versus_left_out: int
     stops_met: int
-    tax: PositionTaxOut | None = Field(
+    tax: PositionTaxOut = Field(
         description="Selling every holding today, worked together, so the yearly exemption is "
-        "used once. Covers only the estimated sales; see `tax_unestimated`."
+        "used once."
     )
-    tax_unestimated: int
+    tax_left_out: int
 
 
 class PositionsOut(BaseModel):
@@ -197,142 +203,107 @@ class PositionsOut(BaseModel):
         description="Why Today's calls are not today's. The calls shown are then from `calls_from`."
     )
     calls_from: date | None
+    tax_note: str | None = Field(
+        description="Why the tax profile's figures are left out of every tax here."
+    )
     positions: list[PositionOut]
     totals: PositionTotalsOut
 
 
 def _versus(found: Sequence[Versus | NoVersus]) -> list[PositionVersusOut]:
-    out = []
-    for item in found:
-        if isinstance(item, NoVersus):
-            out.append(
-                PositionVersusOut(
-                    index=item.index,
-                    holding_pct=None,
-                    index_pct=None,
-                    excess_pct=None,
-                    excess=None,
-                    as_of=None,
-                    reason=item.reason,
-                )
-            )
-        else:
-            out.append(
-                PositionVersusOut(
-                    index=item.index,
-                    holding_pct=item.holding_pct,
-                    index_pct=item.index_pct,
-                    excess_pct=item.excess_pct,
-                    excess=_paisa(item.excess),
-                    as_of=item.as_of,
-                    reason=None,
-                )
-            )
-    return out
+    return [
+        PositionVersusOut(index=v.index, excess_pct=None, as_of=None, reason=v.reason)
+        if isinstance(v, NoVersus)
+        else PositionVersusOut(index=v.index, excess_pct=v.excess_pct, as_of=v.as_of, reason=None)
+        for v in found
+    ]
 
 
-def _tax(plan: PlanTax | None, instrument_id: int | None) -> PositionTaxOut | None:
-    if plan is None:
+def _tax(found: AloneTax) -> PositionTaxOut:
+    return PositionTaxOut(tax=_maybe(found.tax), refused=found.refused)
+
+
+def _entry(entry: Entry | None) -> PositionEntryOut | None:
+    if entry is None:
         return None
-    sale = None if instrument_id is None else plan.sales.get(instrument_id)
-    return PositionTaxOut(
-        tax=_maybe(plan.tax),
-        short_gain=_maybe(sale.short_gain) if sale else None,
-        long_gain=_maybe(sale.long_gain) if sale else None,
-        refused=(sale.refused if sale and sale.refused else plan.refused),
-        wait_until=sale.long_term_on if sale else None,
-        wait_saves=_maybe(sale.wait_saves) if sale else None,
-        note=plan.note,
+    return PositionEntryOut(
+        quantity=entry.quantity.normalize(),
+        average_price=entry.average_price,
+        invested=_paisa(entry.invested),
+        buys=[
+            PositionBuyOut(on=b.on, quantity=b.quantity.normalize(), unit_cost=_paisa(b.unit_cost))
+            for b in entry.buys
+        ],
     )
 
 
-def _turning(item: Turning) -> PositionTurningOut:
-    return PositionTurningOut(on=item.on, days=item.days, quantity=item.quantity.normalize())
+def _stop(stop: Stop | None) -> PositionStopOut | None:
+    if stop is None:
+        return None
+    return PositionStopOut(
+        line=_paisa(stop.line),
+        session=stop.session,
+        distance=_paisa(stop.distance),
+        distance_pct=stop.distance_pct,
+        met=stop.met,
+        under_now=stop.distance < 0,
+    )
 
 
 def _position(p: Position) -> PositionOut:
-    entry, shown, stop, call, terms = p.entry, p.shown, p.stop, p.call, p.terms
     return PositionOut(
         isin=p.instrument.isin,
         symbol=p.instrument.symbol,
         name=p.instrument.name,
-        asset_class=p.instrument.asset_class.value,
+        asset_class=p.instrument.asset_class,
         quantity=p.quantity.normalize(),
         reconciliation=p.reconciliation.status,
-        entry=None
-        if entry is None
-        else PositionEntryOut(
-            quantity=entry.quantity.normalize(),
-            average_price=entry.average_price,
-            invested=_paisa(entry.invested),
-            buys=[
-                PositionBuyOut(
-                    on=b.on, quantity=b.quantity.normalize(), unit_cost=_paisa(b.unit_cost)
-                )
-                for b in entry.buys
-            ],
-        ),
+        entry=_entry(p.entry),
         entry_missing=p.entry_missing,
         price=None
-        if shown is None
-        else PositionPriceOut(
-            basis=shown.basis,
-            price=shown.price,
-            traded_at=shown.traded_at,
-            day=shown.day,
-            previous=shown.previous,
-        ),
+        if p.shown is None
+        else PositionPriceOut.model_validate(p.shown, from_attributes=True),
         value=_maybe(p.value),
+        unsettled=p.unsettled,
         gain=_maybe(p.gain),
         gain_pct=p.gain_pct,
         day_change=_maybe(p.day_change),
         day_change_pct=p.day_change_pct,
         versus=_versus(p.versus),
-        stop=None
-        if stop is None
-        else PositionStopOut(
-            line=_paisa(stop.line),
-            session=stop.session,
-            distance=_paisa(stop.distance),
-            distance_pct=stop.distance_pct,
-            to_line=_paisa(stop.to_line),
-            met=stop.met,
-            under_now=stop.distance < 0,
-        ),
+        stop=_stop(p.stop),
         stop_missing=p.stop_missing,
         call=None
-        if call is None
-        else PositionCallOut(
-            verb=call.verb,
-            rank=call.rank,
-            trade_date=call.trade_date,
-            prices_session=call.prices_session,
-            later=call.later,
-            why=call.why,
-        ),
+        if p.call is None
+        else PositionCallOut.model_validate(p.call, from_attributes=True),
         call_missing=p.call_missing,
-        turning=None if terms is None else [_turning(t) for t in terms.turning],
-        long_term=None if terms is None else terms.long_term.normalize(),
-        terms_missing=p.terms_missing,
-        tax=_tax(p.tax, p.instrument.id),
+        turning=None
+        if p.turning is None
+        else [
+            PositionTurningOut(on=t.on, days=t.days, quantity=t.quantity.normalize())
+            for t in p.turning
+        ],
+        turning_missing=p.turning_missing,
+        tax=_tax(p.tax),
     )
 
 
 def _totals(totals: Totals) -> PositionTotalsOut:
     return PositionTotalsOut(
-        value=_paisa(totals.value),
-        unpriced=totals.unpriced,
-        invested=_paisa(totals.invested),
-        gain=_paisa(totals.gain),
+        value=_maybe(totals.value),
+        value_left_out=totals.value_left_out,
+        invested=_maybe(totals.invested),
+        gain=_maybe(totals.gain),
         gain_pct=totals.gain_pct,
-        without_entry=totals.without_entry,
-        day_change=_paisa(totals.day_change),
+        gain_left_out=totals.gain_left_out,
+        day_change=_maybe(totals.day_change),
         day_change_pct=totals.day_change_pct,
+        day_change_of=totals.day_change_of,
         day_change_left_out=totals.day_change_left_out,
         versus=_versus(totals.versus),
+        versus_left_out=totals.versus_left_out,
         stops_met=totals.stops_met,
-        tax=_tax(totals.tax, None),
-        tax_unestimated=0 if totals.tax is None else totals.tax.unestimated,
+        tax=_tax(totals.tax),
+        tax_left_out=totals.tax_left_out,
     )
 
 
@@ -373,6 +344,7 @@ def get_positions(request: Request, db: Db, now: Now) -> PositionsOut:
         groww_synced_at=found.synced_at,
         today_waiting=found.today_waiting,
         calls_from=found.calls_from,
+        tax_note=found.tax_note,
         positions=[_position(p) for p in found.positions],
         totals=_totals(found.totals),
     )

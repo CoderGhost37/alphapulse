@@ -16739,7 +16739,10 @@
           "later": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/SaleLater"
+              },
+              {
+                "$ref": "#/components/schemas/BuyLater"
               },
               {
                 "type": "null"
@@ -16765,27 +16768,43 @@
             "description": "The momentum rank on the day's Trend 20 board.",
             "title": "Rank"
           },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CallState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far Groww shows the order done."
+          },
           "trade_date": {
             "format": "date",
             "title": "Trade Date",
             "type": "string"
           },
           "verb": {
-            "description": "`buy`, `sell`, `trim`, `hold` or `no_call`.",
+            "enum": [
+              "buy",
+              "sell",
+              "trim",
+              "hold",
+              "no_call"
+            ],
             "title": "Verb",
             "type": "string"
           },
           "why": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/NoCallWhy"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why there is no call.",
-            "title": "Why"
+            "description": "Why there is no call."
           }
         },
         "required": [
@@ -16793,6 +16812,7 @@
           "rank",
           "trade_date",
           "prices_session",
+          "state",
           "later",
           "why"
         ],
@@ -16885,8 +16905,7 @@
       "PositionOut": {
         "properties": {
           "asset_class": {
-            "title": "Asset Class",
-            "type": "string"
+            "$ref": "#/components/schemas/AssetClass"
           },
           "call": {
             "anyOf": [
@@ -16918,6 +16937,7 @@
                 "type": "null"
               }
             ],
+            "description": "The change of the price's own session. Null once today's session has opened and the price is older.",
             "title": "Day Change"
           },
           "day_change_pct": {
@@ -16979,17 +16999,6 @@
             "title": "Isin",
             "type": "string"
           },
-          "long_term": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Long Term"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -17045,26 +17054,7 @@
             "title": "Symbol"
           },
           "tax": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PositionTaxOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null without a price."
-          },
-          "terms_missing": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Terms Missing"
+            "$ref": "#/components/schemas/PositionTaxOut"
           },
           "turning": {
             "anyOf": [
@@ -17078,8 +17068,31 @@
                 "type": "null"
               }
             ],
-            "description": "Short-term shares, a day at a time, with when each turns long-term. Null when what it cost or its tax term is not known.",
+            "description": "Short-term shares, a day at a time, with when each turns long-term. Empty when every share is long-term, null when what it cost or its tax term is not known.",
             "title": "Turning"
+          },
+          "turning_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turning Missing"
+          },
+          "unsettled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no value though there is a price: a split or bonus put the count and the price on different bases.",
+            "title": "Unsettled"
           },
           "value": {
             "anyOf": [
@@ -17111,6 +17124,7 @@
           "entry_missing",
           "price",
           "value",
+          "unsettled",
           "gain",
           "gain_pct",
           "day_change",
@@ -17121,8 +17135,7 @@
           "call",
           "call_missing",
           "turning",
-          "long_term",
-          "terms_missing",
+          "turning_missing",
           "tax"
         ],
         "title": "PositionOut",
@@ -17149,7 +17162,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the day's change is from.",
+            "description": "What the day's change is from. Null when the change is not today's.",
             "title": "Previous"
           },
           "price": {
@@ -17217,18 +17230,13 @@
             "type": "string"
           },
           "met": {
-            "description": "At that close the close and the 50-day were both under the line, so Today sells. A live price never sets it.",
+            "description": "At the close of `session` the close and the 50-day were both under the line. A live price never sets it.",
             "title": "Met",
             "type": "boolean"
           },
           "session": {
             "format": "date",
             "title": "Session",
-            "type": "string"
-          },
-          "to_line": {
-            "description": "The whole holding's fall to the line.",
-            "title": "To Line",
             "type": "string"
           },
           "under_now": {
@@ -17242,7 +17250,6 @@
           "session",
           "distance",
           "distance_pct",
-          "to_line",
           "met",
           "under_now"
         ],
@@ -17251,29 +17258,6 @@
       },
       "PositionTaxOut": {
         "properties": {
-          "long_gain": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Long Gain"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why the tax profile's figures are left out.",
-            "title": "Note"
-          },
           "refused": {
             "anyOf": [
               {
@@ -17286,17 +17270,6 @@
             "description": "Why there is no estimate.",
             "title": "Refused"
           },
-          "short_gain": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short Gain"
-          },
           "tax": {
             "anyOf": [
               {
@@ -17306,10 +17279,21 @@
                 "type": "null"
               }
             ],
-            "description": "What selling it all today at the price shown adds to the year's tax. Negative when it lowers it.",
+            "description": "What selling today at the price shown adds to the year's tax. Negative when it lowers it.",
             "title": "Tax"
-          },
-          "wait_saves": {
+          }
+        },
+        "required": [
+          "tax",
+          "refused"
+        ],
+        "title": "PositionTaxOut",
+        "type": "object"
+      },
+      "PositionTotalsOut": {
+        "description": "Each figure over the holdings that have it, null when none does.",
+        "properties": {
+          "day_change": {
             "anyOf": [
               {
                 "type": "string"
@@ -17318,10 +17302,13 @@
                 "type": "null"
               }
             ],
-            "description": "What waiting until then takes off the tax.",
-            "title": "Wait Saves"
+            "title": "Day Change"
           },
-          "wait_until": {
+          "day_change_left_out": {
+            "title": "Day Change Left Out",
+            "type": "integer"
+          },
+          "day_change_of": {
             "anyOf": [
               {
                 "format": "date",
@@ -17331,31 +17318,8 @@
                 "type": "null"
               }
             ],
-            "description": "The first day short-term shares at a gain turn long-term, within 60 days.",
-            "title": "Wait Until"
-          }
-        },
-        "required": [
-          "tax",
-          "short_gain",
-          "long_gain",
-          "refused",
-          "wait_until",
-          "wait_saves",
-          "note"
-        ],
-        "title": "PositionTaxOut",
-        "type": "object"
-      },
-      "PositionTotalsOut": {
-        "properties": {
-          "day_change": {
-            "title": "Day Change",
-            "type": "string"
-          },
-          "day_change_left_out": {
-            "title": "Day Change Left Out",
-            "type": "integer"
+            "description": "The one session the changes are of.",
+            "title": "Day Change Of"
           },
           "day_change_pct": {
             "anyOf": [
@@ -17369,8 +17333,19 @@
             "title": "Day Change Pct"
           },
           "gain": {
-            "title": "Gain",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "gain_left_out": {
+            "title": "Gain Left Out",
+            "type": "integer"
           },
           "gain_pct": {
             "anyOf": [
@@ -17384,36 +17359,42 @@
             "title": "Gain Pct"
           },
           "invested": {
-            "description": "Over the holdings with a known cost and a price.",
-            "title": "Invested",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invested"
           },
           "stops_met": {
             "title": "Stops Met",
             "type": "integer"
           },
           "tax": {
+            "$ref": "#/components/schemas/PositionTaxOut",
+            "description": "Selling every holding today, worked together, so the yearly exemption is used once."
+          },
+          "tax_left_out": {
+            "title": "Tax Left Out",
+            "type": "integer"
+          },
+          "value": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PositionTaxOut"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Selling every holding today, worked together, so the yearly exemption is used once. Covers only the estimated sales; see `tax_unestimated`."
+            "title": "Value"
           },
-          "tax_unestimated": {
-            "title": "Tax Unestimated",
+          "value_left_out": {
+            "title": "Value Left Out",
             "type": "integer"
-          },
-          "unpriced": {
-            "title": "Unpriced",
-            "type": "integer"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
           },
           "versus": {
             "items": {
@@ -17422,26 +17403,27 @@
             "title": "Versus",
             "type": "array"
           },
-          "without_entry": {
-            "description": "Holdings whose cost is not known, left out of gain.",
-            "title": "Without Entry",
+          "versus_left_out": {
+            "title": "Versus Left Out",
             "type": "integer"
           }
         },
         "required": [
           "value",
-          "unpriced",
+          "value_left_out",
           "invested",
           "gain",
           "gain_pct",
-          "without_entry",
+          "gain_left_out",
           "day_change",
           "day_change_pct",
+          "day_change_of",
           "day_change_left_out",
           "versus",
+          "versus_left_out",
           "stops_met",
           "tax",
-          "tax_unestimated"
+          "tax_left_out"
         ],
         "title": "PositionTotalsOut",
         "type": "object"
@@ -17485,18 +17467,6 @@
             ],
             "title": "As Of"
           },
-          "excess": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The same in rupees.",
-            "title": "Excess"
-          },
           "excess_pct": {
             "anyOf": [
               {
@@ -17506,34 +17476,12 @@
                 "type": "null"
               }
             ],
-            "description": "The holding's return since its buys less the index's on the same rupees and days, percentage points. At the stored close, never live.",
+            "description": "The return since the buys less the index's on the same rupees and days, percentage points. Both at the stored close of `as_of`, never live.",
             "title": "Excess Pct"
-          },
-          "holding_pct": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Holding Pct"
           },
           "index": {
             "title": "Index",
             "type": "string"
-          },
-          "index_pct": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Index Pct"
           },
           "reason": {
             "anyOf": [
@@ -17550,10 +17498,7 @@
         },
         "required": [
           "index",
-          "holding_pct",
-          "index_pct",
           "excess_pct",
-          "excess",
           "as_of",
           "reason"
         ],
@@ -17601,6 +17546,18 @@
             "title": "Positions",
             "type": "array"
           },
+          "tax_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the tax profile's figures are left out of every tax here.",
+            "title": "Tax Note"
+          },
           "today_waiting": {
             "anyOf": [
               {
@@ -17622,6 +17579,7 @@
           "groww_synced_at",
           "today_waiting",
           "calls_from",
+          "tax_note",
           "positions",
           "totals"
         ],

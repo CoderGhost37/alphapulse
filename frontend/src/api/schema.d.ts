@@ -9840,7 +9840,7 @@ export interface components {
              * Later
              * @description Why the sale or buy waits.
              */
-            later: string | null;
+            later: components["schemas"]["SaleLater"] | components["schemas"]["BuyLater"] | null;
             /**
              * Prices Session
              * Format: date
@@ -9851,6 +9851,8 @@ export interface components {
              * @description The momentum rank on the day's Trend 20 board.
              */
             rank: number | null;
+            /** @description How far Groww shows the order done. */
+            state: components["schemas"]["CallState"] | null;
             /**
              * Trade Date
              * Format: date
@@ -9858,14 +9860,11 @@ export interface components {
             trade_date: string;
             /**
              * Verb
-             * @description `buy`, `sell`, `trim`, `hold` or `no_call`.
+             * @enum {string}
              */
-            verb: string;
-            /**
-             * Why
-             * @description Why there is no call.
-             */
-            why: string | null;
+            verb: "buy" | "sell" | "trim" | "hold" | "no_call";
+            /** @description Why there is no call. */
+            why: components["schemas"]["NoCallWhy"] | null;
         };
         /** PositionEntryOut */
         PositionEntryOut: {
@@ -9908,12 +9907,14 @@ export interface components {
         };
         /** PositionOut */
         PositionOut: {
-            /** Asset Class */
-            asset_class: string;
+            asset_class: components["schemas"]["AssetClass"];
             call: components["schemas"]["PositionCallOut"] | null;
             /** Call Missing */
             call_missing: string | null;
-            /** Day Change */
+            /**
+             * Day Change
+             * @description The change of the price's own session. Null once today's session has opened and the price is older.
+             */
             day_change: string | null;
             /** Day Change Pct */
             day_change_pct: string | null;
@@ -9929,8 +9930,6 @@ export interface components {
             gain_pct: string | null;
             /** Isin */
             isin: string;
-            /** Long Term */
-            long_term: string | null;
             /** Name */
             name: string;
             price: components["schemas"]["PositionPriceOut"] | null;
@@ -9945,15 +9944,19 @@ export interface components {
             stop_missing: string | null;
             /** Symbol */
             symbol: string | null;
-            /** @description Null without a price. */
-            tax: components["schemas"]["PositionTaxOut"] | null;
-            /** Terms Missing */
-            terms_missing: string | null;
+            tax: components["schemas"]["PositionTaxOut"];
             /**
              * Turning
-             * @description Short-term shares, a day at a time, with when each turns long-term. Null when what it cost or its tax term is not known.
+             * @description Short-term shares, a day at a time, with when each turns long-term. Empty when every share is long-term, null when what it cost or its tax term is not known.
              */
             turning: components["schemas"]["PositionTurningOut"][] | null;
+            /** Turning Missing */
+            turning_missing: string | null;
+            /**
+             * Unsettled
+             * @description Why there is no value though there is a price: a split or bonus put the count and the price on different bases.
+             */
+            unsettled: string | null;
             /** Value */
             value: string | null;
             /** Versus */
@@ -9971,7 +9974,7 @@ export interface components {
             day: string;
             /**
              * Previous
-             * @description What the day's change is from.
+             * @description What the day's change is from. Null when the change is not today's.
              */
             previous: string | null;
             /** Price */
@@ -10011,7 +10014,7 @@ export interface components {
             line: string;
             /**
              * Met
-             * @description At that close the close and the 50-day were both under the line, so Today sells. A live price never sets it.
+             * @description At the close of `session` the close and the 50-day were both under the line. A live price never sets it.
              */
             met: boolean;
             /**
@@ -10020,11 +10023,6 @@ export interface components {
              */
             session: string;
             /**
-             * To Line
-             * @description The whole holding's fall to the line.
-             */
-            to_line: string;
-            /**
              * Under Now
              * @description The price shown is under the line. A note only.
              */
@@ -10032,70 +10030,55 @@ export interface components {
         };
         /** PositionTaxOut */
         PositionTaxOut: {
-            /** Long Gain */
-            long_gain: string | null;
-            /**
-             * Note
-             * @description Why the tax profile's figures are left out.
-             */
-            note: string | null;
             /**
              * Refused
              * @description Why there is no estimate.
              */
             refused: string | null;
-            /** Short Gain */
-            short_gain: string | null;
             /**
              * Tax
-             * @description What selling it all today at the price shown adds to the year's tax. Negative when it lowers it.
+             * @description What selling today at the price shown adds to the year's tax. Negative when it lowers it.
              */
             tax: string | null;
-            /**
-             * Wait Saves
-             * @description What waiting until then takes off the tax.
-             */
-            wait_saves: string | null;
-            /**
-             * Wait Until
-             * @description The first day short-term shares at a gain turn long-term, within 60 days.
-             */
-            wait_until: string | null;
         };
-        /** PositionTotalsOut */
+        /**
+         * PositionTotalsOut
+         * @description Each figure over the holdings that have it, null when none does.
+         */
         PositionTotalsOut: {
             /** Day Change */
-            day_change: string;
+            day_change: string | null;
             /** Day Change Left Out */
             day_change_left_out: number;
+            /**
+             * Day Change Of
+             * @description The one session the changes are of.
+             */
+            day_change_of: string | null;
             /** Day Change Pct */
             day_change_pct: string | null;
             /** Gain */
-            gain: string;
+            gain: string | null;
+            /** Gain Left Out */
+            gain_left_out: number;
             /** Gain Pct */
             gain_pct: string | null;
-            /**
-             * Invested
-             * @description Over the holdings with a known cost and a price.
-             */
-            invested: string;
+            /** Invested */
+            invested: string | null;
             /** Stops Met */
             stops_met: number;
-            /** @description Selling every holding today, worked together, so the yearly exemption is used once. Covers only the estimated sales; see `tax_unestimated`. */
-            tax: components["schemas"]["PositionTaxOut"] | null;
-            /** Tax Unestimated */
-            tax_unestimated: number;
-            /** Unpriced */
-            unpriced: number;
+            /** @description Selling every holding today, worked together, so the yearly exemption is used once. */
+            tax: components["schemas"]["PositionTaxOut"];
+            /** Tax Left Out */
+            tax_left_out: number;
             /** Value */
-            value: string;
+            value: string | null;
+            /** Value Left Out */
+            value_left_out: number;
             /** Versus */
             versus: components["schemas"]["PositionVersusOut"][];
-            /**
-             * Without Entry
-             * @description Holdings whose cost is not known, left out of gain.
-             */
-            without_entry: number;
+            /** Versus Left Out */
+            versus_left_out: number;
         };
         /** PositionTurningOut */
         PositionTurningOut: {
@@ -10115,21 +10098,12 @@ export interface components {
             /** As Of */
             as_of: string | null;
             /**
-             * Excess
-             * @description The same in rupees.
-             */
-            excess: string | null;
-            /**
              * Excess Pct
-             * @description The holding's return since its buys less the index's on the same rupees and days, percentage points. At the stored close, never live.
+             * @description The return since the buys less the index's on the same rupees and days, percentage points. Both at the stored close of `as_of`, never live.
              */
             excess_pct: string | null;
-            /** Holding Pct */
-            holding_pct: string | null;
             /** Index */
             index: string;
-            /** Index Pct */
-            index_pct: string | null;
             /**
              * Reason
              * @description Why there is no comparison.
@@ -10150,6 +10124,11 @@ export interface components {
             now: string;
             /** Positions */
             positions: components["schemas"]["PositionOut"][];
+            /**
+             * Tax Note
+             * @description Why the tax profile's figures are left out of every tax here.
+             */
+            tax_note: string | null;
             /** @description Why Today's calls are not today's. The calls shown are then from `calls_from`. */
             today_waiting: components["schemas"]["DayWaiting"] | null;
             totals: components["schemas"]["PositionTotalsOut"];

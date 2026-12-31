@@ -9,7 +9,7 @@ price moves with the whole quantity, as a broker's day change does.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 
 from sqlalchemy import func, select
@@ -67,8 +67,7 @@ def closes_before(session: Session, latest: dict[int, date]) -> dict[int, tuple[
             PriceBar.timeframe == Timeframe.DAY,
             PriceBar.starts_at < datetime.combine(max(latest.values()), time(), IST),
             # Bounds the scan; a gap longer than this leaves the holding without a day change.
-            PriceBar.starts_at
-            >= datetime.combine(earliest.replace(year=earliest.year - 1), time(), IST),
+            PriceBar.starts_at >= datetime.combine(earliest - timedelta(days=366), time(), IST),
         )
         .subquery()
     )

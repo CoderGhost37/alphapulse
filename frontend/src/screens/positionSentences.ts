@@ -1,5 +1,7 @@
-import type { Position, PositionCall, PositionMarket, PositionPrice, PositionStop, PositionTax, Positions } from '../api/positions'
-import { formatInr, formatIstDate, formatIstDateTime, formatIstTime, formatPercent, formatQuantity, istDateOf } from '../lib/format'
+import type { Position, PositionCall, PositionPrice, PositionStop, PositionTax, Positions, PositionVersus } from '../api/positions'
+import type { BuyLater, CallState, NoCallWhy, SaleLater } from '../api/today'
+import { formatInr, formatIstDate, formatIstDateTime, formatIstTime, formatPercent, formatQuantity } from '../lib/format'
+import { waitingText } from './todaySentences'
 
 /** Every sentence the Positions page shows, one function per sentence. */
 
@@ -8,7 +10,6 @@ export const WORDS = {
   description:
     'How each stock and ETF you hold has done since you bought it. The calls and stop lines are Today’s, from the last close; a live price only annotates them and never changes a call.',
   loading: 'Loading your positions.',
-  failed: 'The positions could not be loaded.',
   empty: 'Groww has not synced any holding yet.',
   portfolio: 'Whole portfolio',
   holdings: 'Each holding',
@@ -16,8 +17,8 @@ export const WORDS = {
   entry: 'Entry',
   price: 'Price',
   gain: 'Gain',
-  today: 'Today',
-  versus: 'Against the index',
+  dayChange: 'Day change',
+  versus: 'Against the index since you bought',
   stop: 'Stop line',
   call: 'Today’s call',
   longTerm: 'Long-term',
@@ -25,44 +26,47 @@ export const WORDS = {
   value: 'Value',
   invested: 'Invested',
   stopsMet: 'Stops met at the close',
+  stopMet: 'Stop met',
   noPrice: 'No price',
+  noValue: 'No value',
+  notKnown: 'Not known',
+  none: '—',
   costUnknown: 'Cost not known',
 } as const
 
-const VERBS: Record<string, string> = {
-  buy: 'Buy more',
-  sell: 'Sell',
-  trim: 'Trim',
-  hold: 'Hold',
-  no_call: 'No call',
+const VERBS: Record<PositionCall['verb'], string> = { buy: 'Buy', sell: 'Sell', trim: 'Trim', hold: 'Hold', no_call: 'No call' }
+
+const LATER: Record<SaleLater | BuyLater, string> = {
+  long_term: 'The sale waits until its young shares are long-term.',
+  paced: 'It waits for a later day.',
+  sector_cap: 'The buy waits: its sector is full.',
+  above_slot: 'The buy waits: a share costs too much for a slot.',
+  book_full: 'The buy waits: every slot is taken.',
+  market_down: 'The buy waits: the Nifty 500 is under its 200-day average.',
+  no_market: 'The buy waits: the Nifty 500’s close is not stored.',
+  no_cash: 'The buy waits for money.',
 }
 
-const LATER: Record<string, string> = {
-  long_term: 'waits until its young shares are long-term',
-  paced: 'paced',
-  sector_cap: 'waits: its sector is full',
-  above_slot: 'waits: a share costs more than a slot',
-  book_full: 'waits: every slot is taken',
-  market_down: 'waits: the Nifty 500 is under its 200-day average',
-  no_market: 'waits: the Nifty 500’s close is not stored',
-  no_cash: 'waits for money',
+const WHY: Record<NoCallWhy, string> = {
+  corporate_action: 'A split, bonus or demerger is pending or recent.',
+  no_close: 'No close of the session is stored.',
+  short_history: 'Under 200 sessions of prices.',
+  unranked: 'Too little clean history to rank.',
 }
 
-const WHY: Record<string, string> = {
-  corporate_action: 'a split, bonus or demerger is pending',
-  no_close: 'no close of the session',
-  short_history: 'under 200 sessions of prices',
-  unranked: 'too little clean history to rank',
+const STATE: Record<CallState, string | null> = {
+  open: null,
+  partly: 'Groww shows this order partly done.',
+  done: 'Groww shows this order done.',
 }
 
 export function marketLine(read: Positions): string {
-  const market: PositionMarket = read.market
+  const market = read.market
   const next = `The next session opens ${formatIstDateTime(market.next_session.opens_at)}.`
-  if (market.redis_unreachable) return `The live prices could not be read, so every price is the last close. ${market.open ? '' : next}`.trim()
+  if (market.redis_unreachable) return `Live prices could not be read, so every price is a stored close.${market.open ? '' : ` ${next}`}`
   if (market.open && market.feed === 'live') return 'The market is open. Prices are live from the feed and refresh every 30 seconds.'
-  if (market.open) return 'The market is open, but the feed is not live: prices are the last trade it heard, or the last close.'
-  if (market.session === null) return `The market is closed today. Prices are the last close. ${next}`
-  return `The market is closed. Prices are the session’s last trade or the last close. ${next}`
+  if (market.open) return 'The market is open, but the feed is not live: each price is its last trade or its last close.'
+  return `The market is ${market.session === null ? 'closed today' : 'closed'}. Each price is its last trade or its last close. ${next}`
 }
 
 export function syncedLine(read: Positions): string | null {
@@ -72,7 +76,7 @@ export function syncedLine(read: Positions): string | null {
 export function callsFromLine(read: Positions): string | null {
   if (read.calls_from === null) return 'No day of Today’s calls is stored yet.'
   if (read.today_waiting === null) return null
-  return `Today’s calls for today are not built yet, so the calls and stop lines are from ${formatIstDate(read.calls_from)}.`
+  return `${waitingText(read.today_waiting)} The calls and stop lines are of ${formatIstDate(read.calls_from)}.`
 }
 
 export function priceLabel(price: PositionPrice): string {
@@ -80,9 +84,7 @@ export function priceLabel(price: PositionPrice): string {
     case 'live':
       return `Live · ${formatIstTime(price.traded_at)}`
     case 'last_trade':
-      return price.traded_at === null
-        ? `Last trade of ${formatIstDate(price.day)}`
-        : `Last trade ${formatIstDate(istDateOf(price.traded_at))}, ${formatIstTime(price.traded_at)}`
+      return `Last trade ${formatIstDate(price.day)}, ${formatIstTime(price.traded_at)}`
     case 'close':
       return `Close of ${formatIstDate(price.day)}`
   }
@@ -109,9 +111,9 @@ export function callLabel(call: PositionCall): string {
 }
 
 export function callNote(call: PositionCall): string | null {
-  if (call.later !== null) return LATER[call.later] ?? call.later
-  if (call.why !== null) return WHY[call.why] ?? call.why
-  return null
+  if (call.later !== null) return LATER[call.later]
+  if (call.why !== null) return WHY[call.why]
+  return call.state === null ? null : STATE[call.state]
 }
 
 export function stopLine(stop: PositionStop): string {
@@ -121,7 +123,7 @@ export function stopLine(stop: PositionStop): string {
 }
 
 export function stopNote(stop: PositionStop): string | null {
-  if (stop.met) return `Stop met at the close of ${formatIstDate(stop.session)}: Today sells.`
+  if (stop.met) return `Stop met at the close of ${formatIstDate(stop.session)}.`
   if (stop.under_now) return 'Under the line now. The rule reads only the close.'
   return null
 }
@@ -135,25 +137,24 @@ export function longTermLine(position: Position): string | null {
   return `${formatQuantity(first.quantity)} turn long-term in ${first.days} ${first.days === 1 ? 'day' : 'days'}, on ${formatIstDate(first.on)}${rest}`
 }
 
-export function taxLine(tax: PositionTax | null): string {
-  if (tax === null) return 'No price, so no estimate.'
-  if (tax.tax === null) return tax.refused ?? 'No estimate.'
-  return tax.tax.startsWith('-') ? `${formatInr(tax.tax.replace(/^-/, ''))} less tax` : `${formatInr(tax.tax)} tax`
+export function taxLine(tax: PositionTax): string {
+  if (tax.tax === null) return WORDS.notKnown
+  return tax.tax.startsWith('-') ? `${formatInr(tax.tax.slice(1))} less tax` : formatInr(tax.tax)
 }
 
-export function waitLine(tax: PositionTax | null): string | null {
-  if (tax === null || tax.wait_until === null || tax.wait_saves === null) return null
-  return `Waiting until ${formatIstDate(tax.wait_until)} saves about ${formatInr(tax.wait_saves)}.`
+/** What a total leaves out, or null when it covers every holding. */
+export function leftOutNote(count: number, total: number): string | null {
+  return count === 0 ? null : `${count} of ${total} holdings left out: not known.`
 }
 
-export function totalTaxNote(unestimated: number): string | null {
-  if (unestimated === 0) return null
-  return `${unestimated} ${unestimated === 1 ? 'sale has' : 'sales have'} no estimate and ${unestimated === 1 ? 'is' : 'are'} left out.`
+export function dayChangeNote(read: Positions): string | null {
+  const { day_change_of: of, day_change_left_out: count } = read.totals
+  if (of === null) return 'No holding has a change of today’s session yet.'
+  return [`Of ${formatIstDate(of)}.`, leftOutNote(count, read.positions.length)].filter((part) => part !== null).join(' ')
 }
 
-export function withoutEntryNote(count: number): string | null {
-  if (count === 0) return null
-  return `${count} ${count === 1 ? 'holding has' : 'holdings have'} no known cost and ${count === 1 ? 'is' : 'are'} left out of the gain.`
+export function versusNote(found: PositionVersus): string | null {
+  return found.as_of === null ? found.reason : `At the close of ${formatIstDate(found.as_of)}`
 }
 
 export function versusTitle(index: string): string {

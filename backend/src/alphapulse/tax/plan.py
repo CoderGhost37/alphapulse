@@ -182,23 +182,23 @@ def _exemption(year: YearView) -> Decimal:
     return with_sales - without
 
 
-def plan_tax(
-    session: Session,
-    account: Account,
-    sales: Sequence[PlannedSale],
-    on: date,
-    realised: dict[int, list[RealisedItem]] | None = None,
-) -> PlanTax:
-    """The tax of selling each of `sales` from `account` on `on`, worked together. `realised`
-    caches each financial year's stored sells, as `preview.preview` does.
-    """
+@dataclass(frozen=True)
+class _Prepared:
+    """Each sale replayed in its own lot book, before any year is worked."""
+
+    rules: Sequence[Rule]
+    profile: TaxProfile
+    sells: Sequence[RealisedItem]
+    results: dict[int, SaleTax]
+    estimable: dict[int, tuple[_Holding, PlannedSale, list[Classified]]]
+
+
+def _prepare(
+    session: Session, account: Account, sales: Sequence[PlannedSale], on: date
+) -> _Prepared:
     rules = stored_rules(session)
     profile, _ = tax_profile(session)
-    year = financial_year(on)
-    years = {} if realised is None else realised
-    if year not in years:
-        years[year] = realised_items(session, rules, year)
-    sells = years[year]
+    sells: list[RealisedItem] = realised_items(session, rules, financial_year(on))
 
     results: dict[int, SaleTax] = {}
     estimable: dict[int, tuple[_Holding, PlannedSale, list[Classified]]] = {}
@@ -223,6 +223,64 @@ def plan_tax(
         results[sale.instrument_id] = SaleTax(short, long, reason, turns_on, turning, None, kind)
         if reason is None:
             estimable[sale.instrument_id] = (found, sale, parts)
+    return _Prepared(rules, profile, sells, results, estimable)
+
+
+@dataclass(frozen=True)
+class AloneTax:
+    """What one sale adds to the year's tax with no other sale; `refused` says why it is None."""
+
+    tax: Decimal | None
+    refused: str | None
+
+
+@dataclass(frozen=True)
+class SellAllTax:
+    alone: dict[int, AloneTax]
+    # The estimable sales worked together, so the yearly exemption is used once.
+    together: AloneTax
+    unestimated: int
+    # Why the profile's figures are left out, when it is for another year.
+    note: str | None
+
+
+def sell_all_tax(
+    session: Session, account: Account, sales: Sequence[PlannedSale], on: date
+) -> SellAllTax:
+    """The tax of each of `sales` on its own, and of all of them together, from one replay of
+    each lot book.
+    """
+    ready = _prepare(session, account, sales, on)
+    items = {
+        instrument_id: _items(_name(found.target), parts, ready.profile)
+        for instrument_id, (found, _, parts) in ready.estimable.items()
+    }
+
+    def worked(sold: Sequence[YearItem]) -> tuple[AloneTax, str | None]:
+        view = year_view(ready.profile, ready.rules, on, ready.sells, sold)
+        tax = view.sale_tax
+        return AloneTax(
+            tax, None if tax is not None else view.cannot_estimate[0]
+        ), view.profile_note
+
+    alone = {
+        instrument_id: worked(items[instrument_id])[0]
+        if instrument_id in items
+        else AloneTax(None, result.refused)
+        for instrument_id, result in ready.results.items()
+    }
+    together, note = worked([item for sold in items.values() for item in sold])
+    if not items:
+        together = AloneTax(None, "No sale has a tax estimate, so there is no total.")
+    return SellAllTax(alone, together, len(sales) - len(items), note)
+
+
+def plan_tax(session: Session, account: Account, sales: Sequence[PlannedSale], on: date) -> PlanTax:
+    """The tax of selling each of `sales` from `account` on `on`, worked together."""
+    ready = _prepare(session, account, sales, on)
+    rules, profile, sells = ready.rules, ready.profile, ready.sells
+    results, estimable = ready.results, ready.estimable
+    year = financial_year(on)
 
     def worked(moved: int | None = None, to: date | None = None) -> YearView:
         items: list[YearItem] = []

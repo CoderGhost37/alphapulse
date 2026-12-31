@@ -32,7 +32,7 @@ const SECTIONS = [
       ['Sector model', '/strategies/sector-model'],
     ],
   },
-  { label: 'Portfolio', path: '/portfolio', tabs: [['Holdings', '/portfolio'], ['Tax', '/portfolio/tax']] },
+  { label: 'Portfolio', path: '/portfolio', tabs: [['Holdings', '/portfolio'], ['Positions', '/portfolio/positions'], ['Tax', '/portfolio/tax']] },
   { label: 'Market', path: '/market', tabs: [['Market', '/market'], ['News', '/market/news']] },
   {
     label: 'Settings',

@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CLOSED_REFRESH_MS, LIVE_REFRESH_MS, refreshAfter, type Position, type Positions, type PositionTotals } from '../api/positions'
+import { CLOSED_REFRESH_MS, LIVE_REFRESH_MS, POSITIONS, refreshAfter, type Position, type Positions, type PositionTotals } from '../api/positions'
 import { renderApp } from '../test/renderApp'
 
 const SESSION = { opens_at: '2025-06-02T09:15:00+05:30', closes_at: '2025-06-02T15:30:00+05:30' }
@@ -25,22 +25,22 @@ function position(overrides: Partial<Position> = {}): Position {
     entry_missing: null,
     price: { basis: 'live', price: '150.25', traded_at: '2025-06-02T10:01:00+05:30', day: '2025-06-02', previous: '149.00' },
     value: '1502.50',
+    unsettled: null,
     gain: '382.50',
     gain_pct: '34.15',
     day_change: '12.50',
     day_change_pct: '0.84',
     versus: [
-      { index: 'Nifty 50', holding_pct: '30.00', index_pct: '2.50', excess_pct: '27.50', excess: '308.00', as_of: '2025-05-30', reason: null },
-      { index: 'Nifty 500', holding_pct: null, index_pct: null, excess_pct: null, excess: null, as_of: null, reason: 'No Nifty 500 close is stored yet.' },
+      { index: 'Nifty 50', excess_pct: '27.50', as_of: '2025-05-30', reason: null },
+      { index: 'Nifty 500', excess_pct: null, as_of: null, reason: 'No Nifty 500 close is stored yet.' },
     ],
-    stop: { line: '140.00', session: '2025-05-30', distance: '10.25', distance_pct: '6.82', to_line: '102.50', met: false, under_now: false },
+    stop: { line: '140.00', session: '2025-05-30', distance: '10.25', distance_pct: '6.82', met: false, under_now: false },
     stop_missing: null,
-    call: { verb: 'hold', rank: 12, trade_date: '2025-06-02', prices_session: '2025-05-30', later: null, why: null },
+    call: { verb: 'hold', rank: 12, trade_date: '2025-06-02', prices_session: '2025-05-30', state: null, later: null, why: null },
     call_missing: null,
     turning: [{ on: '2025-11-02', days: 153, quantity: '6' }],
-    long_term: '4',
-    terms_missing: null,
-    tax: { tax: '61.00', short_gain: '181.50', long_gain: '201.00', refused: null, wait_until: null, wait_saves: null, note: null },
+    turning_missing: null,
+    tax: { tax: '61.00', refused: null },
     ...overrides,
   }
 }
@@ -48,18 +48,20 @@ function position(overrides: Partial<Position> = {}): Position {
 function totals(overrides: Partial<PositionTotals> = {}): PositionTotals {
   return {
     value: '2702.50',
-    unpriced: 0,
+    value_left_out: 0,
     invested: '1120.00',
     gain: '382.50',
     gain_pct: '34.15',
-    without_entry: 1,
+    gain_left_out: 1,
     day_change: '12.50',
     day_change_pct: '0.84',
+    day_change_of: '2025-06-02',
     day_change_left_out: 1,
     versus: [],
+    versus_left_out: 1,
     stops_met: 0,
-    tax: { tax: '61.00', short_gain: null, long_gain: null, refused: null, wait_until: null, wait_saves: null, note: null },
-    tax_unestimated: 1,
+    tax: { tax: '61.00', refused: null },
+    tax_left_out: 1,
     ...overrides,
   }
 }
@@ -73,6 +75,7 @@ function read(overrides: Partial<Positions> = {}): Positions {
     groww_synced_at: '2025-06-02T08:52:00+05:30',
     today_waiting: null,
     calls_from: '2025-06-02',
+    tax_note: null,
     positions: [
       position(),
       position({
@@ -90,10 +93,9 @@ function read(overrides: Partial<Positions> = {}): Positions {
         day_change_pct: null,
         versus: [],
         turning: null,
-        long_term: null,
-        stop: { line: '110.00', session: '2025-05-30', distance: '-10.00', distance_pct: '-10.00', to_line: '-120.00', met: true, under_now: true },
-        call: { verb: 'sell', rank: null, trade_date: '2025-06-02', prices_session: '2025-05-30', later: 'long_term', why: null },
-        tax: { tax: null, short_gain: null, long_gain: null, refused: 'The holding is unreconciled.', wait_until: null, wait_saves: null, note: null },
+        stop: { line: '110.00', session: '2025-05-30', distance: '-10.00', distance_pct: '-10.00', met: true, under_now: true },
+        call: { verb: 'sell', rank: null, trade_date: '2025-06-02', prices_session: '2025-05-30', state: null, later: 'long_term', why: null },
+        tax: { tax: null, refused: 'The holding is unreconciled.' },
       }),
     ],
     totals: totals(),
@@ -128,11 +130,12 @@ describe('Positions', () => {
     expect(held.getByText('Live · 10:01:00 IST')).toBeInTheDocument()
     expect(held.getByText('+₹382.50')).toBeInTheDocument()
     expect(held.getByText('+27.50 pp')).toBeInTheDocument()
-    expect(held.getByText('Nifty 500: No Nifty 500 close is stored yet.')).toBeInTheDocument()
+    expect(held.getByText('At the close of 30 May 2025')).toBeInTheDocument()
+    expect(held.getByText('No Nifty 500 close is stored yet.')).toBeInTheDocument()
     expect(held.getByText('₹10.25 a share (6.82%) above the line at ₹140.00')).toBeInTheDocument()
     expect(held.getByText('Hold · rank 12')).toBeInTheDocument()
     expect(held.getByText('6 turn long-term in 153 days, on 2 Nov 2025')).toBeInTheDocument()
-    expect(held.getByText('₹61.00 tax')).toBeInTheDocument()
+    expect(held.getByText('₹61.00')).toBeInTheDocument()
     expect(screen.getByText('The market is open. Prices are live from the feed and refresh every 30 seconds.')).toBeInTheDocument()
   })
 
@@ -145,11 +148,12 @@ describe('Positions', () => {
     expect(unknown.getByText('Cost not known')).toBeInTheDocument()
     expect(unknown.getByText(UNKNOWN)).toBeInTheDocument()
     expect(unknown.getByText('Close of 30 May 2025')).toBeInTheDocument()
-    expect(unknown.getByText('Stop met at the close of 30 May 2025: Today sells.')).toBeInTheDocument()
-    expect(unknown.getByText('waits until its young shares are long-term')).toBeInTheDocument()
+    expect(unknown.getByText('Stop met at the close of 30 May 2025.')).toBeInTheDocument()
+    expect(unknown.getByText('The sale waits until its young shares are long-term.')).toBeInTheDocument()
     expect(unknown.queryByText('₹0.00')).not.toBeInTheDocument()
-    expect(screen.getByText('1 holding has no known cost and is left out of the gain.')).toBeInTheDocument()
-    expect(screen.getByText('1 sale has no estimate and is left out.')).toBeInTheDocument()
+    // The gain and the tax, each over the one holding it knows.
+    expect(screen.getAllByText('1 of 2 holdings left out: not known.')).toHaveLength(2)
+    expect(screen.getByText('Of 2 Jun 2025. 1 of 2 holdings left out: not known.')).toBeInTheDocument()
   })
 
   it('says the market is closed on a holiday and when it opens next', async () => {
@@ -157,7 +161,30 @@ describe('Positions', () => {
     stubApi(read({ market: { open: false, session: null, next_session: monday, feed: 'idle', redis_unreachable: false } }))
     renderApp('/portfolio/positions')
 
-    expect(await screen.findByText('The market is closed today. Prices are the last close. The next session opens 9 Jun 2025, 09:15 IST.')).toBeInTheDocument()
+    expect(await screen.findByText('The market is closed today. Each price is its last trade or its last close. The next session opens 9 Jun 2025, 09:15 IST.')).toBeInTheDocument()
+  })
+
+  it('shows a split’s price with no value, and unknown totals as unknown', async () => {
+    const reason = 'A split is waiting to be confirmed.'
+    const split = position({ entry: null, entry_missing: reason, unsettled: reason, value: null, gain: null, gain_pct: null, day_change: null, day_change_pct: null, versus: [], turning: null, stop: null, stop_missing: null, tax: { tax: null, refused: reason } })
+    stubApi(read({ positions: [split], totals: totals({ value: null, value_left_out: 1, invested: null, gain: null, gain_pct: null, day_change: null, day_change_pct: null, day_change_of: null, tax: { tax: null, refused: null } }) }))
+    renderApp('/portfolio/positions')
+
+    const row = within(await screen.findByRole('row', { name: /STOCK3/ }))
+    expect(row.getByText('No value')).toBeInTheDocument()
+    expect(row.getAllByText(reason)).toHaveLength(1)
+    expect(screen.queryByText('₹0.00')).not.toBeInTheDocument()
+  })
+
+  it('keeps the holdings on screen when a later read fails, with a way to ask again', async () => {
+    stubApi(read())
+    const { queryClient } = renderApp('/portfolio/positions')
+    await screen.findByRole('table', { name: 'Each holding' })
+
+    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'down' }, 500)))
+    void queryClient.refetchQueries({ queryKey: POSITIONS })
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Each holding' })).toBeInTheDocument()
   })
 })
 
@@ -165,7 +192,10 @@ describe('refreshAfter', () => {
   it('reads live prices every 30 seconds only while the market is open', () => {
     expect(refreshAfter(read())).toBe(LIVE_REFRESH_MS)
     const closed = read({ market: { ...read().market, open: false } })
-    expect(refreshAfter(closed)).toBe(CLOSED_REFRESH_MS)
+    const opens = Date.parse(SESSION.opens_at)
+    expect(refreshAfter(closed, opens - 3_600_000)).toBe(CLOSED_REFRESH_MS)
+    expect(refreshAfter(closed, opens - 60_000)).toBe(60_000)
+    expect(refreshAfter(closed, opens + 60_000)).toBe(5_000)
     expect(refreshAfter(undefined)).toBe(CLOSED_REFRESH_MS)
   })
 })

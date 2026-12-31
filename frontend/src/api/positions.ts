@@ -21,9 +21,15 @@ export const LIVE_REFRESH_MS = 30_000
 /** Outside a session the page still picks up the day's closes and Groww's next sync. */
 export const CLOSED_REFRESH_MS = 5 * 60_000
 
-/** The query's refresh: every 30 seconds while the market is open, every 5 minutes otherwise. */
-export function refreshAfter(read: Positions | undefined): number {
-  return read?.market.open ? LIVE_REFRESH_MS : CLOSED_REFRESH_MS
+/** Never sooner than this, so a browser clock ahead of the server's cannot make the page poll hard. */
+const SOONEST_MS = 5_000
+
+/** How long until the next read: 30 seconds while the market is open, else 5 minutes, or the open when that is sooner. */
+export function refreshAfter(read: Positions | undefined, now: number = Date.now()): number {
+  if (read === undefined) return CLOSED_REFRESH_MS
+  if (read.market.open) return LIVE_REFRESH_MS
+  const opens = Date.parse(read.market.next_session.opens_at) - now
+  return Math.max(SOONEST_MS, Math.min(CLOSED_REFRESH_MS, opens))
 }
 
 export function usePositions() {
@@ -32,7 +38,7 @@ export function usePositions() {
     refetchInterval: (query) => refreshAfter(query.state.data),
     queryFn: async (): Promise<Positions> => {
       const { data, error, response } = await api.GET('/api/positions')
-      if (error || !response.ok || !data) throw new Error('The positions could not be loaded.')
+      if (error || !response.ok || !data) throw new Error('Your positions could not be loaded.')
       return data
     },
   })

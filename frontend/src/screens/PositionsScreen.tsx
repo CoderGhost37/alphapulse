@@ -1,10 +1,11 @@
 import { Briefcase } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { usePositions, type Position, type PositionTotals, type PositionVersus } from '../api/positions'
+import { usePositions, type Position, type Positions, type PositionVersus } from '../api/positions'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
+import { LoadFailed } from '../components/LoadFailed'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
@@ -18,6 +19,8 @@ import {
   callLabel,
   callNote,
   callsFromLine,
+  dayChangeNote,
+  leftOutNote,
   longTermLine,
   marketLine,
   priceLabel,
@@ -26,10 +29,8 @@ import {
   stopNote,
   syncedLine,
   taxLine,
-  totalTaxNote,
+  versusNote,
   versusTitle,
-  waitLine,
-  withoutEntryNote,
 } from './positionSentences'
 
 function Lines({ children }: { children: ReactNode }) {
@@ -41,12 +42,13 @@ function Note({ children }: { children: ReactNode }) {
 }
 
 function Versus({ found }: { found: PositionVersus }) {
-  if (found.excess_pct === null) return <Note>{`${found.index}: ${found.reason ?? 'no comparison'}`}</Note>
   return (
-    <span className={styles.versus}>
-      <span className={styles.note}>{found.index}</span>
-      <Change kind="points" value={found.excess_pct} />
-    </span>
+    <Lines>
+      <span className={styles.versus}>
+        <span className={styles.note}>{found.index}</span>
+        {found.excess_pct === null ? WORDS.none : <Change kind="points" value={found.excess_pct} />}
+      </span>
+    </Lines>
   )
 }
 
@@ -69,7 +71,7 @@ const COLUMNS: readonly Column<Position>[] = [
       p.entry === null ? (
         <Lines>
           <span>{WORDS.costUnknown}</span>
-          <Note>{p.entry_missing}</Note>
+          {p.unsettled === null && <Note>{p.entry_missing}</Note>}
         </Lines>
       ) : (
         <Lines>
@@ -98,7 +100,8 @@ const COLUMNS: readonly Column<Position>[] = [
     numeric: true,
     cell: (p) => (
       <Lines>
-        <span>{formatInr(p.value)}</span>
+        <span>{p.value === null ? WORDS.noValue : formatInr(p.value)}</span>
+        <Note>{p.unsettled}</Note>
         {p.gain !== null && <Change kind="inr" value={p.gain} />}
         {p.gain_pct !== null && <Change kind="percent" value={p.gain_pct} />}
       </Lines>
@@ -106,11 +109,11 @@ const COLUMNS: readonly Column<Position>[] = [
   },
   {
     id: 'today',
-    header: WORDS.today,
+    header: WORDS.dayChange,
     numeric: true,
     cell: (p) =>
       p.day_change === null ? (
-        '—'
+        WORDS.none
       ) : (
         <Lines>
           <Change kind="inr" value={p.day_change} />
@@ -123,11 +126,14 @@ const COLUMNS: readonly Column<Position>[] = [
     header: WORDS.versus,
     cell: (p) =>
       p.versus.length === 0 ? (
-        '—'
+        WORDS.none
       ) : (
         <Lines>
           {p.versus.map((found) => (
             <Versus key={found.index} found={found} />
+          ))}
+          {[...new Set(p.versus.map(versusNote))].map((note) => (
+            <Note key={note}>{note}</Note>
           ))}
         </Lines>
       ),
@@ -141,7 +147,7 @@ const COLUMNS: readonly Column<Position>[] = [
       ) : (
         <Lines>
           <span>{stopLine(p.stop)}</span>
-          {p.stop.met ? <StatusBadge status="warning" label="Stop met" /> : null}
+          {p.stop.met ? <StatusBadge status="warning" label={WORDS.stopMet} /> : null}
           <Note>{stopNote(p.stop)}</Note>
         </Lines>
       ),
@@ -162,7 +168,7 @@ const COLUMNS: readonly Column<Position>[] = [
   {
     id: 'longterm',
     header: WORDS.longTerm,
-    cell: (p) => <Note>{longTermLine(p) ?? p.terms_missing ?? '—'}</Note>,
+    cell: (p) => <Note>{longTermLine(p) ?? p.turning_missing ?? WORDS.none}</Note>,
   },
   {
     id: 'tax',
@@ -170,7 +176,7 @@ const COLUMNS: readonly Column<Position>[] = [
     cell: (p) => (
       <Lines>
         <span>{taxLine(p.tax)}</span>
-        <Note>{waitLine(p.tax)}</Note>
+        {p.entry !== null && <Note>{p.tax.refused}</Note>}
       </Lines>
     ),
   },
@@ -185,34 +191,48 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Totals({ totals }: { totals: PositionTotals }) {
+function Totals({ read }: { read: Positions }) {
+  const { totals, positions } = read
+  const leftOut = (count: number) => <Note>{leftOutNote(count, positions.length)}</Note>
   return (
     <Card title={WORDS.portfolio}>
       <dl className={styles.figures}>
-        <Figure label={WORDS.value}>{formatInr(totals.value)}</Figure>
-        <Figure label={WORDS.invested}>{formatInr(totals.invested)}</Figure>
-        <Figure label={WORDS.gain}>
+        <Figure label={WORDS.value}>
           <Lines>
-            <Change kind="inr" value={totals.gain} />
-            {totals.gain_pct !== null && <Change kind="percent" value={totals.gain_pct} />}
-            <Note>{withoutEntryNote(totals.without_entry)}</Note>
+            <span>{totals.value === null ? WORDS.notKnown : formatInr(totals.value)}</span>
+            {leftOut(totals.value_left_out)}
           </Lines>
         </Figure>
-        <Figure label={WORDS.today}>
+        <Figure label={WORDS.gain}>
           <Lines>
-            <Change kind="inr" value={totals.day_change} />
+            {totals.gain === null ? <span>{WORDS.notKnown}</span> : <Change kind="inr" value={totals.gain} />}
+            {totals.gain_pct !== null && <Change kind="percent" value={totals.gain_pct} />}
+            {leftOut(totals.gain_left_out)}
+          </Lines>
+        </Figure>
+        <Figure label={WORDS.invested}>{totals.invested === null ? WORDS.notKnown : formatInr(totals.invested)}</Figure>
+        <Figure label={WORDS.dayChange}>
+          <Lines>
+            {totals.day_change === null ? <span>{WORDS.none}</span> : <Change kind="inr" value={totals.day_change} />}
             {totals.day_change_pct !== null && <Change kind="percent" value={totals.day_change_pct} />}
+            <Note>{dayChangeNote(read)}</Note>
           </Lines>
         </Figure>
         {totals.versus.map((found) => (
           <Figure key={found.index} label={versusTitle(found.index)}>
-            {found.excess_pct === null ? <Note>{found.reason}</Note> : <Change kind="points" value={found.excess_pct} />}
+            <Lines>
+              {found.excess_pct === null ? <span>{WORDS.none}</span> : <Change kind="points" value={found.excess_pct} />}
+              <Note>{versusNote(found)}</Note>
+              {leftOut(totals.versus_left_out)}
+            </Lines>
           </Figure>
         ))}
         <Figure label={WORDS.tax}>
           <Lines>
             <span>{taxLine(totals.tax)}</span>
-            <Note>{totalTaxNote(totals.tax_unestimated)}</Note>
+            <Note>{totals.tax.refused}</Note>
+            {leftOut(totals.tax_left_out)}
+            <Note>{read.tax_note}</Note>
           </Lines>
         </Figure>
         <Figure label={WORDS.stopsMet}>{totals.stops_met}</Figure>
@@ -221,30 +241,32 @@ function Totals({ totals }: { totals: PositionTotals }) {
   )
 }
 
-export function PositionsScreen() {
-  const { data, isPending, isError } = usePositions()
-  if (isPending) return <LoadingSkeleton shapes={['summary', 'table']}>{WORDS.loading}</LoadingSkeleton>
-  if (isError) return <EmptyState icon={Briefcase} title={WORDS.failed} />
-  const meta = [marketLine(data), syncedLine(data), callsFromLine(data)].filter((line) => line !== null)
+function Read({ read }: { read: Positions }) {
+  const meta = [marketLine(read), syncedLine(read), callsFromLine(read)].filter((line) => line !== null)
+  if (read.positions.length === 0) return <EmptyState icon={Briefcase} title={WORDS.empty} />
   return (
-    <Page>
-      <PageHeader
-        title={WORDS.page}
-        description={WORDS.description}
-        meta={meta.map((line) => (
+    <>
+      <div className={styles.meta}>
+        {meta.map((line) => (
           <span key={line}>{line}</span>
         ))}
-      />
-      {data.positions.length === 0 ? (
-        <EmptyState icon={Briefcase} title={WORDS.empty} />
-      ) : (
-        <>
-          <Totals totals={data.totals} />
-          <Card title={WORDS.holdings}>
-            <DataTable caption={WORDS.holdings} columns={COLUMNS} rows={data.positions} rowKey={(p) => p.isin} stacked />
-          </Card>
-        </>
-      )}
+      </div>
+      <Totals read={read} />
+      <Card title={WORDS.holdings}>
+        <DataTable caption={WORDS.holdings} columns={COLUMNS} rows={read.positions} rowKey={(p) => p.isin} stacked />
+      </Card>
+    </>
+  )
+}
+
+export function PositionsScreen() {
+  const { data, isPending, isError, error, isFetching, refetch } = usePositions()
+  return (
+    <Page>
+      <PageHeader title={WORDS.page} description={WORDS.description} />
+      {isPending && <LoadingSkeleton shapes={['summary', 'table']}>{WORDS.loading}</LoadingSkeleton>}
+      {isError && <LoadFailed message={error.message} onRetry={() => void refetch()} retrying={isFetching} />}
+      {data && <Read read={data} />}
     </Page>
   )
 }
