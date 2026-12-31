@@ -5307,7 +5307,7 @@ export interface components {
             last_frame_at: string | null;
             /**
              * Left Out
-             * @description Held or watched names over the cap of 50 each.
+             * @description Names over the cap of 50 each for held, watched and Today.
              */
             left_out: number;
             /** @description NSE_EQ in Upstox's latest market_info. */

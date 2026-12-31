@@ -100,7 +100,7 @@ class FeedStatus(BaseModel, frozen=True):
     held: int
     watched: int
     today: int = Field(description="Stocks on Today that are not in held or watched.")
-    left_out: int = Field(description="Held or watched names over the cap, not subscribed.")
+    left_out: int = Field(description="Names over the caps, not subscribed.")
     nse: SegmentStatus | None = Field(description="NSE_EQ in Upstox's latest market_info.")
     last_frame_at: AwareDatetime | None
     quotes_last_minute: int

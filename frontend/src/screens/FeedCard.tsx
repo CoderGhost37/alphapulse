@@ -103,7 +103,7 @@ export function FeedCard() {
           {feed.data.status && <Figures status={feed.data.status} />}
           {feed.data.status && feed.data.status.left_out > 0 && (
             <p className={cards.warning}>
-              {count(feed.data.status.left_out)} held or watched names are over the cap of 50 each and are not followed.
+              {count(feed.data.status.left_out)} names are over the cap of 50 each for held, watched and Today, and are not followed.
             </p>
           )}
         </div>

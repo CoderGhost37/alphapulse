@@ -503,6 +503,20 @@ def test_a_day_built_while_the_socket_is_open_adds_its_stocks(
     rig.step_until(lambda: Symbol("isin", INFY) in rig.prices())
 
     assert rig.status().today == 1
+    # On the socket already open, in one message: Upstox allows two sockets a user.
+    assert rig.upstox.connections == 1
+    subscribed = [r["data"]["instrumentKeys"] for r in rig.upstox.requests if r["method"] == "sub"]
+    assert subscribed[1:] == [[key(INFY)]]
+
+
+def test_todays_stocks_are_capped_at_50(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        call(session, MONDAY, [f"INE{n:03d}T01010" for n in range(53)])
+        session.commit()
+        followed = load_watch(session)
+
+    assert (followed.today, followed.left_out) == (50, 3)
+    assert len(followed.keys) == 51
 
 
 def test_a_special_session_moves_the_window_with_its_own_times() -> None:

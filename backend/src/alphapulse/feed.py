@@ -55,6 +55,9 @@ log = logging.getLogger(__name__)
 
 HELD_CAP = 50
 WATCHED_CAP = 50
+# Upstox allows 2 sockets a user, and on a socket 2,000 instruments a mode when modes are mixed.
+# The feed opens one socket and follows at most these three caps and the indices.
+TODAY_CAP = 50
 # 09:00 for a 09:15 open. The tail covers the post-close session: the snapshot captured on
 # 21 Nov 2026 had trades stamped 15:59:39 and 16:00:00 IST.
 LEAD = timedelta(minutes=15)
@@ -109,7 +112,9 @@ def load_watch(session: Session) -> Watch:
     for isin in held[:HELD_CAP] + watched[:WATCHED_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
     before = len(keys)
-    for isin in called_isins(session):
+    called = called_isins(session)
+    more = [isin for isin in called if EquityKey(isin).wire() not in keys]
+    for isin in more[:TODAY_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
     followed = {symbol.code for symbol in keys.values() if symbol.kind == "isin"}
     return Watch(
@@ -118,7 +123,7 @@ def load_watch(session: Session) -> Watch:
         held=min(len(held), HELD_CAP),
         watched=min(len(watched), WATCHED_CAP),
         today=len(keys) - before,
-        left_out=len({*held, *watched} - followed),
+        left_out=len({*held, *watched, *called} - followed),
         calendar=load_calendar(session),
         intraday_ids={
             key: watchlist[symbol.code]

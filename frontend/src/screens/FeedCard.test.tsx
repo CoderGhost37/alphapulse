@@ -62,7 +62,7 @@ describe('FeedCard', () => {
 
     expect(await screen.findByText('Outside market hours. Connects at 23 Nov 2026, 09:00 IST.')).toBeInTheDocument()
     expect(screen.getByText('Idle')).toBeInTheDocument()
-    expect(screen.getByText(/3 held or watched names are over the cap/)).toBeInTheDocument()
+    expect(screen.getByText(/3 names are over the cap/)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 

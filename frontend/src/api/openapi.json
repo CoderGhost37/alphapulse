@@ -5490,7 +5490,7 @@
             "title": "Last Frame At"
           },
           "left_out": {
-            "description": "Held or watched names over the cap of 50 each.",
+            "description": "Names over the cap of 50 each for held, watched and Today.",
             "title": "Left Out",
             "type": "integer"
           },
