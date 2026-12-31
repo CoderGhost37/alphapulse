@@ -254,6 +254,7 @@ def test_a_channel_turned_off_for_a_type_does_not_get_it(
         "S2, a top Today buy, waits for a slot",
     ]
     assert "About ₹49,572 of fresh money buys 49 shares" in telegram.texts[1]
+    assert "31 Dec 2026. Rank 2." in telegram.texts[1]
 
 
 @pytest.mark.usefixtures("stocks")
@@ -424,6 +425,7 @@ def test_a_stock_that_comes_off_its_circuit_is_not_told_again(session: Session) 
     stuck = quote("110").model_copy(update={"circuit": "upper"})
     assert alerts.from_quotes(session, at(11, 1), {symbol: stuck}) == 1
     assert alerts.from_quotes(session, at(11, 2), {symbol: quote("109")}) == 0
+    assert alerts.from_quotes(session, at(14, 0), {symbol: quote("91")}) == 1
 
 
 def test_a_holding_ex_a_split_today_raises_no_big_move(session: Session, tmp_path: Path) -> None:
@@ -433,6 +435,13 @@ def test_a_holding_ex_a_split_today_raises_no_big_move(session: Session, tmp_pat
     listed_action(session, tmp_path, row, ListedAction.SPLIT, TODAY, (1, 2))
     quotes = {Symbol("isin", one.isin): quote("50")}
     assert alerts.from_quotes(session, at(11, 1), quotes) == 0
+
+    # The split gave the stock a new ISIN, and its action stayed on the old one.
+    fresh = instrument(session, 2)
+    session.get_one(Instrument, fresh.instrument_id).symbol = one.symbol
+    session.flush()
+    held(session, fresh)
+    assert alerts.from_quotes(session, at(11, 2), {Symbol("isin", fresh.isin): quote("50")}) == 0
 
 
 @pytest.fixture

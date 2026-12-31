@@ -13,7 +13,6 @@ them. The key (`detail.key`) is one per type, IST day and stock, so building aga
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
-from typing import get_args
 
 from redis import Redis
 from sqlalchemy import select
@@ -97,16 +96,15 @@ def from_day(session: Session, now: datetime) -> int:
 
 
 def _hit_circuit(session: Session, move: BigMove) -> bool:
-    """Whether he was already told the stock hit a circuit limit that day."""
-    return any(
-        _exists(session, key(move.model_copy(update={"circuit": side})))
-        for side in get_args(CircuitSide)
-    )
+    """Whether he was already told the stock hit the circuit limit on this side that day."""
+    side: CircuitSide = "upper" if move.change_pct > 0 else "lower"
+    return _exists(session, key(move.model_copy(update={"circuit": side})))
 
 
 def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote]) -> int:
     """The big moves among his holdings at Groww's latest sync, in the caller's transaction.
-    A stock that comes off a circuit limit it was already alerted for is no news.
+    A stock that comes off a circuit limit it was already alerted for is no news, unless it has
+    since made a big move the other way.
     """
     broker = broker_book(session)
     if broker is None:
@@ -114,10 +112,20 @@ def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote])
     ids = [i for i, s in broker.snapshots.items() if s.quantity > 0]
     rows = session.scalars(select(Instrument).where(Instrument.id.in_(ids))).all()
     today = now.astimezone(IST).date()
-    actions = split_days(session, ids, today - timedelta(days=1), today, days.COUNT_ACTIONS)
+    # A split can give the stock a new ISIN while its action stays on the old one, so every
+    # instrument of a held symbol is read.
+    symbols = {r.symbol for r in rows if r.symbol is not None}
+    named = session.execute(
+        select(Instrument.id, Instrument.symbol).where(Instrument.symbol.in_(symbols))
+    )
+    known = {i: symbol for i, symbol in named}
+    actions = split_days(
+        session, {*ids, *known}, today - timedelta(days=1), today, days.COUNT_ACTIONS
+    )
+    split = {known[i] for i in actions if i in known}
     held = [derive.Holding(r.isin, r.symbol or r.name, r.name) for r in rows]
     by_isin = {s.code: q for s, q in quotes.items() if s.kind == "isin"}
-    moved = frozenset(r.isin for r in rows if r.id in actions)
+    moved = frozenset(r.isin for r in rows if r.id in actions or r.symbol in split)
     moves = derive.big_moves(held, by_isin, today, moved)
     return _write(
         session, [m for m in moves if m.circuit is not None or not _hit_circuit(session, m)], now

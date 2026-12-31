@@ -63,7 +63,14 @@ def action(alert: Alert) -> str:
 
 
 def figures(alert: Alert) -> str:
-    """The alert's numbers in one line, for Telegram."""
+    """The day the alert is about and its numbers, for Telegram. A message can go out up to a
+    day late, when its headline's "today" is over.
+    """
+    day = alert.day if isinstance(alert, BigMove) else alert.trade_date
+    return f"{day.day} {day:%b %Y}. {_numbers(alert)}"
+
+
+def _numbers(alert: Alert) -> str:
     match alert:
         case StopMet():
             sold = f"Today sells {alert.shares:,} shares." if alert.shares else "The sale waits."
