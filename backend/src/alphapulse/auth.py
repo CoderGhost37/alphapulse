@@ -393,6 +393,16 @@ def touch_session(db: Session, token: str | None, now: datetime) -> Seen | None:
     return Seen(expires_at=found.expires_at, extended=True)
 
 
+def session_is_live(db: Session, token: str | None, now: datetime) -> bool:
+    """Whether this token's session is live, without extending it."""
+    if not token:
+        return False
+    found = select(AuthSession.id).where(
+        AuthSession.token_sha256 == _token_hash(token), AuthSession.expires_at > now
+    )
+    return db.scalar(found) is not None
+
+
 def log_out(db: Session, token: str | None, client: Client) -> bool:
     """Ends this session. Commits. False when there was no such session."""
     if not token:

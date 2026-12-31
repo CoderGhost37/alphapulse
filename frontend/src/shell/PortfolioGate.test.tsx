@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthState } from '../api/auth'
 import { fundPicks } from '../test/picks'
 import { renderApp } from '../test/renderApp'
@@ -74,6 +74,16 @@ function stubApi(state: AuthState, answers: Record<string, unknown> = {}): Api {
 function mainNav() {
   return within(screen.getByRole('navigation', { name: 'Main' }))
 }
+
+// The unlock of these tests runs to 21:30 IST that day.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-24T10:00:00+05:30'))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('a locked portfolio', () => {
   it.each(GATED)('shows the unlock card at %s and asks the api for nothing else', async (path, label) => {
@@ -221,6 +231,24 @@ describe('an unlocked portfolio', () => {
     expect(mainNav().getByRole('link', { name: 'Today, locked' })).toBeInTheDocument()
   })
 
+})
+
+describe('a portfolio locked from another tab', () => {
+  it.each(['/alerts', '/portfolio/tax'])('is hidden at %s, which has no live stream, within a minute', async (path) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-11-24T10:00:00+05:30'))
+    const api = stubApi(UNLOCKED, { '/api/suggestions': { counts: {}, suggestions: [] } })
+    const { queryClient } = renderApp(path)
+    await waitFor(() => expect(api.asked.length).toBeGreaterThan(0))
+    expect(screen.queryByRole('region', { name: 'Portfolio locked' })).not.toBeInTheDocument()
+
+    api.state = LOCKED
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    const kept = queryClient.getQueryCache().getAll().filter((query) => query.queryKey[0] !== 'auth' && query.state.data !== undefined)
+    expect(kept.map((query) => query.queryKey)).toEqual([])
+  })
 })
 
 describe('the sidebar foot', () => {

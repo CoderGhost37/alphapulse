@@ -183,6 +183,9 @@ def test_the_job_builds_the_day_once_and_never_again(
     assert sales and all(isinstance(c.order, MarketOrder) for c in sales)
     # No money is freed on the first day, and buys are placed all the same.
     assert any(isinstance(c, Buy) and isinstance(c.order, LimitOrder) for c in calls)
+    # The feed follows these, read straight from the stored body.
+    with Session(clean_ops) as session:
+        assert store.called_isins(session) == [c.stock.isin for c in calls]
     assert day.kept is not None and day.kept <= rule.SLOTS
     assert day.market is not None and rule.regime(day.market) in {Regime.GREEN, Regime.AMBER}
     assert day.market.breadth is not None
@@ -331,6 +334,8 @@ def test_gold_and_silver_are_a_hedge_with_no_call(clean_ops: Engine, ids: dict[i
     assert (hedge.symbol, hedge.quantity) == ("GOLDBEES", Decimal(100))
     assert hedge.close is not None and hedge.close.price == Decimal("60.5")
     assert all(c.stock.symbol != "GOLDBEES" for c in today.stored.day.calls)
+    with Session(clean_ops) as session:
+        assert store.called_isins(session)[-1] == "INF204KB17I5"
 
 
 def test_a_held_stock_with_under_a_year_of_closes_is_unranked_not_sold(

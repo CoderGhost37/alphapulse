@@ -313,6 +313,30 @@ button.name:focus-visible {
   text-align: right;
 }
 
+/* The price now, on a line of its own under the row. */
+.now {
+  grid-column: 2 / -1;
+  font-size: 13px;
+}
+
+.saleRow > .now {
+  grid-column: 1 / -1;
+}
+
+.within {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.canBuy {
+  color: var(--ap-gain);
+}
+
+.mustWait {
+  color: var(--ap-warning);
+}
+
 .tag,
 .newTag {
   display: inline-block;
@@ -704,6 +728,14 @@ button.name:focus-visible {
 
   .reason {
     grid-column: 2;
+  }
+
+  .now {
+    grid-column: 1 / -1;
+  }
+
+  .saleRow > .now {
+    order: 5;
   }
 
   .hold {

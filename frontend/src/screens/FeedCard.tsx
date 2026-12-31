@@ -49,14 +49,14 @@ function feedHeadline(feed: Feed): string {
 }
 
 function Figures({ status }: { status: NonNullable<Feed['status']> }) {
-  const subscribed = status.indices + status.held + status.watched
+  const subscribed = status.indices + status.held + status.watched + status.today
   return (
     <dl className={styles.figures}>
       <div>
         <dt>Subscribed</dt>
         <dd className="tabular">{count(subscribed)}</dd>
         <dd className={cards.muted}>
-          {count(status.indices)} indices, {count(status.held)} held, {count(status.watched)} watched
+          {count(status.indices)} indices, {count(status.held)} held, {count(status.watched)} watched, {count(status.today)} more on Today
         </dd>
       </div>
       <div>
@@ -86,7 +86,7 @@ export function FeedCard() {
   return (
     <Card
       title="Live feed"
-      description="One Upstox market data socket for the market strip's indices and the held and watched names, from 09:00 to 16:05 IST on trading days. Each name's latest quote is kept in Redis."
+      description="One Upstox market data socket for the market strip's indices and the held and watched names and the stocks on Today, from 09:00 to 16:05 IST on trading days. Each name's latest quote is kept in Redis."
     >
       {feed.isPending && <LoadingSkeleton shapes={['summary']}>Loading the feed status.</LoadingSkeleton>}
       {feed.isError && (
@@ -103,7 +103,7 @@ export function FeedCard() {
           {feed.data.status && <Figures status={feed.data.status} />}
           {feed.data.status && feed.data.status.left_out > 0 && (
             <p className={cards.warning}>
-              {count(feed.data.status.left_out)} held or watched names are over the cap of 50 each and are not followed.
+              {count(feed.data.status.left_out)} names are over the cap of 50 each for held, watched and Today, and are not followed.
             </p>
           )}
         </div>

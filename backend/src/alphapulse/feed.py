@@ -1,5 +1,6 @@
-"""The feed process: one Upstox market data socket for the market strip's indices and the held
-and watched names, writing each name's latest quote to Redis and closed watchlist bars to Postgres.
+"""The feed process: one Upstox market data socket for the market strip's indices, the held and
+watched names and the stocks on Today, writing each name's latest quote to Redis and
+closed watchlist bars to Postgres.
 
 One thread and one state machine, advanced only by `Feed.step()`. Time comes only from the
 clock, and a step blocks only in a socket read or in `wait`, so a test steps the feed with a
@@ -10,7 +11,7 @@ import logging
 import signal
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,9 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from alphapulse.circuits import Circuits, ReadLimits
 from alphapulse.clock import Clock, utc_now
+from alphapulse.daily.store import called_isins
 from alphapulse.db import create_db_engine
 from alphapulse.intraday_bars import IntradayBars
 from alphapulse.live import (
@@ -42,6 +45,7 @@ from alphapulse.models import Instrument, WatchlistEntry
 from alphapulse.news.store import held_instruments
 from alphapulse.rules.live_stops import LiveStops
 from alphapulse.settings import Settings
+from alphapulse.upstox.client import CircuitLimits, open_client
 from alphapulse.upstox.errors import UpstoxLoginMissingError, UpstoxLoginRejectedError
 from alphapulse.upstox.feed_wire import FeedFrame, FrameKind, SegmentStatus
 from alphapulse.upstox.keys import EquityKey
@@ -53,6 +57,9 @@ log = logging.getLogger(__name__)
 
 HELD_CAP = 50
 WATCHED_CAP = 50
+# Upstox allows 2 sockets a user, and on a socket 2,000 instruments a mode when modes are mixed.
+# The feed opens one socket and follows at most these three caps and the indices.
+TODAY_CAP = 50
 # 09:00 for a 09:15 open. The tail covers the post-close session: the snapshot captured on
 # 21 Nov 2026 had trades stamped 15:59:39 and 16:00:00 IST.
 LEAD = timedelta(minutes=15)
@@ -67,6 +74,8 @@ SNAPSHOT_WAIT = timedelta(seconds=10)
 STALL = timedelta(seconds=30)
 RATE_WINDOW = timedelta(seconds=60)
 TICK = 1.0
+# Short, since the feed reads no frame while it waits for the circuit limits.
+LIMITS_TIMEOUT = 5.0
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,9 @@ class Watch:
     indices: int
     held: int
     watched: int
+    # Stocks on Today that the lots and the watchlist miss: its buys, which the rule caps at its
+    # buy rank, and shares Groww shows before his trades are imported.
+    today: int
     left_out: int
     calendar: Calendar
     intraday_ids: dict[str, int]
@@ -103,12 +115,19 @@ def load_watch(session: Session) -> Watch:
     keys = {index.key.wire(): Symbol("index", index.code) for index in MARKET_INDICES}
     for isin in held[:HELD_CAP] + watched[:WATCHED_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
+    before = len(keys)
+    called = called_isins(session)
+    more = [isin for isin in called if EquityKey(isin).wire() not in keys]
+    for isin in more[:TODAY_CAP]:
+        keys[EquityKey(isin).wire()] = Symbol("isin", isin)
+    followed = {symbol.code for symbol in keys.values() if symbol.kind == "isin"}
     return Watch(
         keys=keys,
         indices=len(MARKET_INDICES),
         held=min(len(held), HELD_CAP),
         watched=min(len(watched), WATCHED_CAP),
-        left_out=max(len(held) - HELD_CAP, 0) + max(len(watched) - WATCHED_CAP, 0),
+        today=len(keys) - before,
+        left_out=len({*held, *watched, *called} - followed),
         calendar=load_calendar(session),
         intraday_ids={
             key: watchlist[symbol.code]
@@ -149,6 +168,7 @@ class Feed:
         login_file: Path | None,
         clock: Clock,
         wait: Callable[[float], object],
+        read_limits: ReadLimits,
         url: str = FEED_URL,
         read_timeout: float = TICK,
     ) -> None:
@@ -157,6 +177,7 @@ class Feed:
         self._stops = LiveStops(engine)
         self._writer = LiveWriter(redis)
         self._reader = LiveReader(redis)
+        self._circuits = Circuits(self._reader, self._writer, read_limits)
         self._login_file = login_file
         self._clock = clock
         self._wait = wait
@@ -192,6 +213,8 @@ class Feed:
                 self._step_closed(now)
         now = self._clock()
         self._write_status(now)
+        self._circuits.prepare(self._watch.calendar, now)
+        self._read_circuits(now)
         self._bars.flush(now)
         self._stops.flush(now)
 
@@ -216,6 +239,26 @@ class Feed:
         wanted = set(self._watch.keys.values())
         self._writer.keep_only(wanted)
         self._unpriced = wanted - set(self._reader.quotes())
+
+    def _read_circuits(self, now: datetime) -> None:
+        """Only on a live socket with no snapshot due, so a slow answer is not taken for a drop."""
+        match self._state:
+            case Socket(priming=False, live_since=datetime(), snapshot_due=None):
+                pass
+            case _:
+                return
+        watch = self._watch
+        if not self._circuits.refresh(
+            watch.keys.values(), self._reader.quotes, watch.calendar, now
+        ):
+            return
+        # A stock locked at its limit may not trade again, so its last quote is marked now.
+        marked = {
+            symbol: quote.model_copy(update={"circuit": side})
+            for symbol, quote in self._reader.quotes().items()
+            if (side := self._circuits.side(symbol, quote.price, quote.traded_at)) != quote.circuit
+        }
+        self._writer.write_quotes(marked, snapshot=False)
 
     def _step_closed(self, now: datetime) -> None:
         login = self._login(now)
@@ -327,11 +370,12 @@ class Feed:
             self._nse = frame.segments.get("NSE_EQ", self._nse)
             return
         quotes = {
-            socket.subscribed[key]: Quote(
+            (symbol := socket.subscribed[key]): Quote(
                 price=ltpc.price,
                 previous_close=ltpc.previous_close,
                 traded_at=ltpc.traded_at,
                 quantity=ltpc.quantity,
+                circuit=self._circuits.side(symbol, ltpc.price, ltpc.traded_at),
             )
             for key, ltpc in frame.quotes.items()
             if key in socket.subscribed
@@ -383,6 +427,7 @@ class Feed:
                 indices=watch.indices,
                 held=watch.held,
                 watched=watch.watched,
+                today=watch.today,
                 left_out=watch.left_out,
                 nse=self._nse,
                 last_frame_at=self._last_frame_at,
@@ -399,9 +444,14 @@ def run(settings: Settings) -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
 
+    def read_limits(isins: Sequence[str]) -> Mapping[str, CircuitLimits]:
+        with open_client(settings, timeout=LIMITS_TIMEOUT) as client:
+            return client.circuit_limits(isins)
+
     engine = create_db_engine(settings)
     redis = Redis.from_url(settings.redis_url, socket_timeout=5)
-    feed = Feed(engine, redis, settings.upstox_analytics_token_file, utc_now, stop.wait)
+    login_file = settings.upstox_analytics_token_file
+    feed = Feed(engine, redis, login_file, utc_now, stop.wait, read_limits)
     log.info("feed started")
     try:
         while not stop.is_set():

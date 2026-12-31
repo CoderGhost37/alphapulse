@@ -18,6 +18,7 @@ from alphapulse.upstox.errors import (
     UpstoxRateLimitedError,
     UpstoxRefusedError,
     UpstoxResponseError,
+    UpstoxUnansweredError,
     UpstoxUnavailableError,
 )
 from alphapulse.upstox.login import AnalyticsLogin
@@ -40,6 +41,7 @@ __all__ = [
     "UpstoxRateLimitedError",
     "UpstoxRefusedError",
     "UpstoxResponseError",
+    "UpstoxUnansweredError",
     "UpstoxUnavailableError",
     "open_client",
 ]

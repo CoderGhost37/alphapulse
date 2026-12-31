@@ -3,6 +3,7 @@
     alphapulse:live:quotes  hash     field = Symbol, value = Quote JSON; no expiry
     alphapulse:live:quotes  channel  one message per frame: {"snapshot": bool, "quotes": {...}}
     alphapulse:live:feed    string   FeedStatus JSON, expiring STATUS_TTL after its last write
+    alphapulse:live:circuits  string  CircuitRead JSON, expiring CIRCUITS_TTL after its last write
 
 The feed process is the only writer (`LiveWriter`). The api only reads: `LiveReader` for a
 request, `listen` for the SSE relay. A missing status means no feed process is alive.
@@ -12,7 +13,7 @@ import json
 from collections.abc import AsyncIterator, Mapping, Set
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
@@ -27,7 +28,9 @@ from alphapulse.upstox.feed_wire import SegmentStatus
 
 QUOTES = "alphapulse:live:quotes"
 STATUS = "alphapulse:live:feed"
+CIRCUITS = "alphapulse:live:circuits"
 STATUS_TTL = timedelta(seconds=20)
+CIRCUITS_TTL = timedelta(days=1)
 SUBSCRIBE_TIMEOUT = timedelta(seconds=5)
 
 
@@ -51,11 +54,36 @@ class Symbol:
         raise ValueError(f"not a symbol: {text!r}")
 
 
+CircuitSide = Literal["upper", "lower"]
+
+
 class Quote(BaseModel, frozen=True):
     price: Decimal
     previous_close: Decimal | None
     traded_at: AwareDatetime | None
     quantity: int | None = Field(description="Last traded quantity. None for an index.")
+    circuit: CircuitSide | None = Field(
+        None, description="The circuit limit the price is at. None when not at one or not known."
+    )
+
+
+class Band(BaseModel, frozen=True):
+    lower: Decimal
+    upper: Decimal
+
+
+class CircuitRead(BaseModel, frozen=True):
+    """What the feed knows of a day's circuit limits, and when it may next ask Upstox. Kept in
+    Redis so that a restarted feed neither forgets the limits nor asks again too soon.
+    """
+
+    day: date
+    next_at: AwareDatetime
+    tries: int = Field(ge=0, description="Requests made this day, an upper bound after a loss.")
+    # Every ISIN the last answered request named, so one Upstox has no limits for is not asked
+    # for again and again.
+    asked: frozenset[str] = frozenset()
+    bands: dict[str, Band] = {}
 
 
 class Idle(BaseModel, frozen=True):
@@ -99,7 +127,8 @@ class FeedStatus(BaseModel, frozen=True):
     indices: int
     held: int
     watched: int
-    left_out: int = Field(description="Held or watched names over the cap, not subscribed.")
+    today: int = Field(description="Stocks on Today that are not in held or watched.")
+    left_out: int = Field(description="Names over the caps, not subscribed.")
     nse: SegmentStatus | None = Field(description="NSE_EQ in Upstox's latest market_info.")
     last_frame_at: AwareDatetime | None
     quotes_last_minute: int
@@ -136,6 +165,9 @@ class LiveWriter:
     def write_status(self, status: FeedStatus) -> None:
         self._redis.set(STATUS, status.model_dump_json(), ex=STATUS_TTL)
 
+    def write_circuits(self, read: CircuitRead) -> None:
+        self._redis.set(CIRCUITS, read.model_dump_json(), ex=CIRCUITS_TTL)
+
     def clear_status(self) -> None:
         self._redis.delete(STATUS)
 
@@ -147,6 +179,10 @@ class LiveReader:
     def status(self) -> FeedStatus | None:
         raw = self._redis.get(STATUS)
         return None if raw is None else FeedStatus.model_validate_json(raw)
+
+    def circuits(self) -> CircuitRead | None:
+        raw = self._redis.get(CIRCUITS)
+        return None if raw is None else CircuitRead.model_validate_json(raw)
 
     def quotes(self) -> dict[Symbol, Quote]:
         return {

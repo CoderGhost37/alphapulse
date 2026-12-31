@@ -12,6 +12,7 @@ export function feed(health: Feed['health'], lastFrameAt: string | null = '2026-
       indices: 6,
       held: 12,
       watched: 30,
+      today: 8,
       left_out: 0,
       nse: null,
       last_frame_at: lastFrameAt,

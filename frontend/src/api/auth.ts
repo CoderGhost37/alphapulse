@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './client'
+import { restartLive } from './live'
 import type { components } from './schema'
 
 export type AuthState = components['schemas']['AuthStateOut']
@@ -13,15 +14,25 @@ function detail(error: unknown): string | null {
   return null
 }
 
-export function useAuthState() {
+/** Whether the unlock in a login state has run out by this device's clock. */
+function expired({ unlocked_until }: AuthState): boolean {
+  return unlocked_until !== null && Date.parse(unlocked_until) <= Date.now()
+}
+
+/** The login state. An unlock already past its end reads as locked, so an answer that was slow or a clock that differs from the api's cannot open the portfolio again. */
+async function readAuthState(): Promise<AuthState> {
+  const { data } = await api.GET('/api/auth/state')
+  if (!data) throw new Error('The login state could not be read.')
+  return expired(data) ? { ...data, portfolio_unlocked: false, unlocked_until: null } : data
+}
+
+/** The login state, read again every `pollMs` when given. */
+export function useAuthState(pollMs?: number) {
   return useQuery({
     queryKey: AUTH_STATE,
-    queryFn: async (): Promise<AuthState> => {
-      const { data } = await api.GET('/api/auth/state')
-      if (!data) throw new Error('The login state could not be read.')
-      return data
-    },
+    queryFn: readAuthState,
     staleTime: 0,
+    refetchInterval: pollMs ?? false,
   })
 }
 
@@ -41,14 +52,7 @@ export function useLogin() {
         throw new LoginRefusedError(detail(error) ?? `The login failed (HTTP ${response.status}).`)
       }
       queryClient.removeQueries()
-      return queryClient.fetchQuery({
-        queryKey: AUTH_STATE,
-        queryFn: async () => {
-          const { data } = await api.GET('/api/auth/state')
-          if (!data) throw new Error('The login state could not be read.')
-          return data
-        },
-      })
+      return queryClient.fetchQuery({ queryKey: AUTH_STATE, queryFn: readAuthState })
     },
   })
 }
@@ -88,6 +92,44 @@ export function showsPortfolio(access: PortfolioAccess): boolean {
   return access === 'open' || access === 'unlocked'
 }
 
+/**
+ * Marks the portfolio locked on this browser, which unmounts every screen and part that shows it, and
+ * then asks the api. The new read also replaces one already on its way, which may say unlocked.
+ */
+function markLocked(queryClient: QueryClient) {
+  queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => ({
+    password_set: true,
+    authenticated: true,
+    ...state,
+    portfolio_lock_set: true,
+    portfolio_unlocked: false,
+    unlocked_until: null,
+  }))
+  void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+}
+
+/**
+ * What to do once the api says this browser may not see the portfolio, by a live snapshot or a 423,
+ * or the unlock's own end has passed. It hides first and then asks the api, so a failed read of the
+ * login state cannot leave the portfolio on the page.
+ */
+export function hidePortfolio(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
+  if (state?.portfolio_lock_set && !state.portfolio_unlocked) return
+  markLocked(queryClient)
+}
+
+/** Hides the portfolio once its unlock has run out, whether or not the api can be reached. */
+export function hideIfExpired(queryClient: QueryClient) {
+  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
+  if (state && expired(state)) hidePortfolio(queryClient)
+}
+
+/** Drops everything read while the portfolio showed, since any of it may hold the portfolio, and reads what is still on screen again. */
+export function dropPortfolioReads(queryClient: QueryClient) {
+  void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+}
+
 export function useUnlockPortfolio() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -98,7 +140,10 @@ export function useUnlockPortfolio() {
       if (response.status !== 204) throw new Error(detail(error) ?? `The unlock failed (HTTP ${response.status}).`)
     },
     // What was read while locked left the holdings out, so all of it is read again.
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      restartLive()
+      return queryClient.invalidateQueries()
+    },
   })
 }
 
@@ -110,9 +155,8 @@ export function useLockPortfolio() {
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
-      queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => state && { ...state, portfolio_unlocked: false, unlocked_until: null })
-      // What was read while unlocked holds the portfolio, so none of it stays in the cache.
-      return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+      restartLive()
+      markLocked(queryClient)
     },
   })
 }

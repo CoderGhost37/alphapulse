@@ -1,12 +1,10 @@
 import Big from 'big.js'
 import { useId, type ReactNode } from 'react'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useFundBacktest, type FundBacktestMonth, type FundSelectionResult } from '../api/backtesting'
 import { useFundConviction, useFundPicks, type ConvictionRow, type FundPick } from '../api/picks'
 import { useResearchRun, useResearchRuns, useSectorBacktest, type SectorScore } from '../api/sectors'
-import { PORTFOLIO_LOCKED } from '../api/client'
-import { TODAY, TodayReadFailed, useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
+import { useClosing, useToday, type DayWaiting, type TodayBuy, type TodayDay, type TodaySale } from '../api/today'
 import { TREND20, useTrendCalm, type RuleKey, type TrendCalm, type TrendCalmMember } from '../api/trendcalm'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -396,28 +394,14 @@ function Against({ month }: { month: { pct: string; nifty: string } }) {
 
 // Daily calls: the rule Today acts on
 
-/** The good reads of Today, and the reading cached, when it last answered 423, per query client. */
-const LOCKED_AT = new WeakMap<QueryClient, { reads: number; data: Today | undefined }>()
-
 export function DailyStrategy() {
   const query = useToday()
   const closing = useClosing(query.data)
-  // A lock that ends while the tab is open leaves no cached order on screen, even before the shell
-  // catches up, and none comes back on a later failure: only a successful read shows orders again.
-  const client = useQueryClient()
-  const reads = client.getQueryState(TODAY)?.dataUpdateCount ?? 0
-  const locked = query.error instanceof TodayReadFailed && query.error.status === PORTFOLIO_LOCKED
-  // Kept per query client, not in the component, so leaving the tab and coming back does not forget it.
-  if (locked) LOCKED_AT.set(client, { reads, data: query.data })
-  const latch = LOCKED_AT.get(client)
-  // The same cached reading as at the 423: a new read, or a new cache entry after eviction, shows again.
-  const hidden = locked || (latch !== undefined && reads <= latch.reads && query.data === latch.data)
-  const data = hidden ? undefined : closing
   return (
     <StrategyTab
       strategy={DAILY_CALLS}
       live={
-        <Reading query={{ ...query, data }} loading="Loading today’s calls.">
+        <Reading query={{ ...query, data: closing }} loading="Loading today’s calls.">
           {(read) =>
             read.day === null ? (
               <EmptyState compact title="No calls yet today">

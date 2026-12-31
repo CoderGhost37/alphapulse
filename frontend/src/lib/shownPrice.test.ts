@@ -2,12 +2,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Feed, LiveQuote } from '../api/live'
 import { feed } from '../test/eventSource'
-import { oneDay, shownLabel, shownPrice, type StoredClose } from './shownPrice'
+import { basisOf, oneDay, sameBasis, shownLabel, shownPrice, type StoredClose } from './shownPrice'
 
 const STORED: StoredClose = { close: '1363.00000000', day: '2026-11-20' }
 
 function quote(overrides: Partial<LiveQuote> = {}): LiveQuote {
-  return { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5, ...overrides }
+  return { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5, circuit: null, ...overrides }
 }
 
 function label(stored: StoredClose | null, q: LiveQuote | null, f: Feed | null): string | null {
@@ -47,6 +47,25 @@ describe('shownPrice', () => {
   it('shows a trade for a name with no stored close, and nothing without either', () => {
     expect(label(null, quote(), feed('live'))).toBe('1380.50 Live · 10:00:00 IST')
     expect(label(null, null, feed('live'))).toBeNull()
+  })
+})
+
+describe('basisOf', () => {
+  it.each([
+    ['1363.00', '1363.00000000', 'same'],
+    ['1369.81', '1363.00000000', 'same'],
+    ['1369.82', '1363.00000000', 'moved'],
+    ['681.50', '1363.00000000', 'moved'],
+    [null, '1363.00000000', 'unknown'],
+    ['0', '1363.00000000', 'unknown'],
+    ['1363.00', '0', 'unknown'],
+  ] as const)('of a previous close of %s against a stored %s is %s', (previous_close, close, basis) => {
+    expect(basisOf(quote({ previous_close }), close)).toBe(basis)
+    expect(sameBasis(quote({ previous_close }), close)).toBe(basis === 'same')
+  })
+
+  it('is unknown without a quote', () => {
+    expect(basisOf(undefined, '1363.00')).toBe('unknown')
   })
 })
 

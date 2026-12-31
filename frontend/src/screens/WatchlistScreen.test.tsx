@@ -171,10 +171,11 @@ describe('Watchlist', () => {
     const reliance = () => within(book(/Long-term book/).getByRole('row', { name: /RELIANCE Ltd/ }))
     const abb = () => within(book(/Long-term book/).getByRole('row', { name: /ABB Ltd/ }))
 
-    const quote = { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5 }
+    const quote = { price: '1380.50', previous_close: '1363.00', traded_at: '2026-11-23T10:00:00+05:30', quantity: 5, circuit: null }
     act(() =>
       FakeEventSource.latest().send({
         type: 'snapshot',
+        book_visible: true,
         quotes: { 'isin:INERELIANCE01': quote, 'isin:INEABB01': { ...quote, price: '5100.00', traded_at: '2026-11-18T15:29:58+05:30' } },
         feed: feed('live'),
       }),

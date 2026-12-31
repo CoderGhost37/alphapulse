@@ -5,13 +5,15 @@ import {
   useHoldingLots,
   useHoldings,
   type Holding,
+  type Holdings,
   type HoldingTotals,
   type LotTerm,
   type OpenLot,
   type RealisedMatch,
-  type WithoutLots,
   type Xirr,
 } from '../api/holdings'
+import { useLiveView, type LiveView } from '../api/live'
+import { useCalendar } from '../api/system'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { type Calculation, CalculationDrawer } from '../components/CalculationDrawer'
@@ -24,10 +26,14 @@ import { PageHeader } from '../components/PageHeader'
 import { Sheet } from '../components/Sheet'
 import { StatusBadge } from '../components/StatusBadge'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
-import { formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal } from '../lib/format'
+import { formatAsOf, formatInr, formatIstDate, formatPercent, formatQuantity, signOfDecimal } from '../lib/format'
+import { liveAlerts, type Watched } from '../lib/liveAlerts'
+import { atLivePrices, type LiveHolding, type LiveWithoutLots } from '../lib/livePortfolio'
+import { priceLabel } from '../lib/shownPrice'
 import styles from './Ledger.module.css'
 import { accountName } from './ledgerLabels'
 import { ASSET_CLASS_LABELS, SCHEME_CLASS_LABELS } from './taxLabels'
+import { LiveAlertsCard } from './LiveAlertsCard'
 import { CasImportCard } from './CasImportCard'
 import { TradeFileCard } from './TradeFileCard'
 
@@ -52,7 +58,13 @@ function brokerNote(holding: Holding): string | null {
   return `Groww reported ${formatQuantity(found.broker_quantity)} units on ${formatIstDate(found.as_of)} and the open lots hold ${formatQuantity(found.lots_quantity ?? '0')}, so the sell preview is off until they agree. Upload the Groww trade export on this page to add the missing trades.`
 }
 
-function priceSource(holding: Holding): string {
+/** When the price a row is valued at was set: a trade's time, or the day of a close or NAV. */
+function pricedAt(holding: LiveHolding, asOf: string): string {
+  return holding.live?.tradedAt ?? holding.price?.day ?? asOf
+}
+
+function priceSource(holding: LiveHolding): string {
+  if (holding.live) return 'Upstox live quote'
   return holding.price?.kind === 'nav' ? 'AMFI NAV' : 'Stored Upstox daily close'
 }
 
@@ -85,28 +97,30 @@ function investedCalculation(holding: Holding, asOf: string): Calculation {
   }
 }
 
-function valueCalculation(holding: Holding): Calculation {
+function valueCalculation(holding: LiveHolding): Calculation {
   const price = holding.price
   if (!price || holding.value === null) {
     return noValue('Value', label(holding), holding.missing_price ?? 'Nothing is held.')
   }
+  const priceName = holding.live ? 'Last trade' : `${price.kind === 'nav' ? 'NAV' : 'Close'} on ${formatIstDate(price.day)}`
+  const note = holding.live ? 'The latest trade the feed has.' : (price.stale ?? 'The latest price stored up to today.')
   return {
     title: 'Value',
-    result: { label: `${label(holding)} at ${formatIstDate(price.day)}`, value: formatInr(holding.value) },
+    result: { label: `${label(holding)} at ${formatAsOf(pricedAt(holding, price.day))}`, value: formatInr(holding.value) },
     formula: 'quantity × price, rounded half to even to 4 places',
     inputs: [
       { name: 'Quantity in open lots', value: formatQuantity(holding.quantity), source: LEDGER, asOf: price.day },
       {
-        name: price.kind === 'nav' ? `NAV on ${formatIstDate(price.day)}` : `Close on ${formatIstDate(price.day)}`,
+        name: priceName,
         value: formatInr(price.value),
         source: priceSource(holding),
-        asOf: price.day,
+        asOf: pricedAt(holding, price.day),
         stale: price.stale !== null,
       },
     ],
     steps: [
       {
-        description: price.stale ?? 'The latest price stored up to today.',
+        description: note,
         expression: `${formatQuantity(holding.quantity)} × ${formatInr(price.value)}`,
         result: formatInr(holding.value),
       },
@@ -114,7 +128,7 @@ function valueCalculation(holding: Holding): Calculation {
   }
 }
 
-function gainCalculation(holding: Holding, asOf: string): Calculation {
+function gainCalculation(holding: LiveHolding, asOf: string): Calculation {
   if (holding.gain === null || holding.value === null) {
     return noValue('Unrealised gain', label(holding), holding.missing_price ?? 'Nothing is held.')
   }
@@ -137,14 +151,14 @@ function gainCalculation(holding: Holding, asOf: string): Calculation {
     result: { label: label(holding), value: formatInr(holding.gain, { signed: true }) },
     formula: 'value − invested cost; percent = gain ÷ invested cost × 100',
     inputs: [
-      { name: 'Value', value: formatInr(holding.value), source: priceSource(holding), asOf: holding.price?.day ?? asOf },
+      { name: 'Value', value: formatInr(holding.value), source: priceSource(holding), asOf: pricedAt(holding, asOf) },
       { name: 'Invested cost', value: formatInr(holding.invested), source: LEDGER, asOf },
     ],
     steps,
   }
 }
 
-function weightCalculation(holding: Holding, total: string | null, asOf: string): Calculation {
+function weightCalculation(holding: LiveHolding, total: string | null, asOf: string): Calculation {
   if (holding.weight === null || holding.value === null || total === null) {
     return noValue('Weight', label(holding), holding.missing_price ?? 'Nothing is held.')
   }
@@ -153,7 +167,7 @@ function weightCalculation(holding: Holding, total: string | null, asOf: string)
     result: { label: label(holding), value: formatPercent(holding.weight) },
     formula: 'value ÷ total value of every priced holding × 100',
     inputs: [
-      { name: 'Value', value: formatInr(holding.value), source: priceSource(holding), asOf: holding.price?.day ?? asOf },
+      { name: 'Value', value: formatInr(holding.value), source: priceSource(holding), asOf: pricedAt(holding, asOf) },
       { name: 'Total value of priced holdings', value: formatInr(total), source: 'Every holding with a price', asOf },
     ],
     steps: [
@@ -220,7 +234,7 @@ function Figure({ open, name, children }: { open: () => void; name: string; chil
 
 type Open = (calculation: Calculation) => void
 
-function columns(show: Open, total: string | null, asOf: string, openLots: (holding: Holding) => void): readonly Column<Holding>[] {
+function columns(show: Open, total: string | null, asOf: string, view: LiveView, openLots: (holding: Holding) => void): readonly Column<LiveHolding>[] {
   return [
     {
       id: 'holding',
@@ -276,9 +290,9 @@ function columns(show: Open, total: string | null, asOf: string, openLots: (hold
           {holding.price ? (
             <>
               <span className={styles.day}>
-                {holding.price.kind === 'nav' ? 'NAV' : 'Close'} {formatInr(holding.price.value)}
+                {holding.live ? 'Price' : holding.price.kind === 'nav' ? 'NAV' : 'Close'} {formatInr(holding.price.value)}
               </span>
-              <span className={styles.day}>{formatIstDate(holding.price.day)}</span>
+              <span className={styles.day}>{holding.live ? priceLabel(holding.live, view) : formatIstDate(holding.price.day)}</span>
             </>
           ) : (
             <span className={styles.day}>No price</span>
@@ -333,7 +347,7 @@ function columns(show: Open, total: string | null, asOf: string, openLots: (hold
   ]
 }
 
-function unlottedColumns(): readonly Column<WithoutLots>[] {
+function unlottedColumns(view: LiveView): readonly Column<LiveWithoutLots>[] {
   return [
     {
       id: 'holding',
@@ -373,8 +387,10 @@ function unlottedColumns(): readonly Column<WithoutLots>[] {
           {row.value === null ? <span className={styles.muted}>No value</span> : formatInr(row.value)}
           {row.price ? (
             <>
-              <span className={styles.day}>Close {formatInr(row.price.value)}</span>
-              <span className={styles.day}>{formatIstDate(row.price.day)}</span>
+              <span className={styles.day}>
+                {row.live ? 'Price' : 'Close'} {formatInr(row.price.value)}
+              </span>
+              <span className={styles.day}>{row.live ? priceLabel(row.live, view) : formatIstDate(row.price.day)}</span>
             </>
           ) : (
             <span className={styles.day}>No price</span>
@@ -393,7 +409,7 @@ function UnlottedNote({ totals }: { totals: HoldingTotals }) {
       <AlertTitle>{totals.without_lots} Groww {totals.without_lots === 1 ? 'holding needs' : 'holdings need'} trade history</AlertTitle>
       <AlertDescription>
         Groww also lists {totals.without_lots} {totals.without_lots === 1 ? 'holding' : 'holdings'} with no lots yet, worth{' '}
-        <span className="tabular">{formatInr(totals.without_lots_value)}</span> at the latest stored closes
+        <span className="tabular">{formatInr(totals.without_lots_value)}</span> at the latest prices
         {unpriced > 0 ? ` (${unpriced} without a price)` : ''}. They are left out of the figures above, and have no cost, gain or tax preview until the Groww trade export
         is imported.
       </AlertDescription>
@@ -593,22 +609,34 @@ function LotSheet({ holding, accountId, onClose }: { holding: Holding; accountId
   )
 }
 
+/** Every share and ETF he holds. One with a split or bonus not entered has no close to trust. */
+function heldNames(read: Holdings): Watched[] {
+  return read.accounts.flatMap((account) => [
+    ...account.holdings
+      .filter((h) => signOfDecimal(h.quantity, 4) === 'up')
+      .flatMap((h) => (h.isin === null ? [] : [{ isin: h.isin, symbol: label(h), close: h.pending_actions.length > 0 ? null : (h.price?.value ?? null) }])),
+    ...account.without_lots.map((h) => ({ isin: h.isin, symbol: h.symbol ?? h.name, close: h.price?.value ?? null })),
+  ])
+}
+
 export function HoldingsScreen() {
   const holdings = useHoldings()
   const [calculation, setCalculation] = useState<Calculation | null>(null)
   const [lots, setLots] = useState<{ holding: Holding; accountId: number } | null>(null)
-  const data = holdings.data
-  const unlotted = useMemo(() => unlottedColumns(), [])
+  const view = useLiveView(useCalendar().data?.today_session ?? null)
+  const read = holdings.data
+  const data = useMemo(() => (read ? atLivePrices(read, view) : undefined), [read, view])
+  const unlotted = useMemo(() => unlottedColumns(view), [view])
   const table = useMemo(
-    () => (data ? (accountId: number) => columns(setCalculation, data.totals.value, data.as_of, (holding) => setLots({ holding, accountId })) : null),
-    [data],
+    () => (data ? (accountId: number) => columns(setCalculation, data.totals.value, data.as_of, view, (holding) => setLots({ holding, accountId })) : null),
+    [data, view],
   )
 
   return (
     <Page>
       <PageHeader
         title="Holdings"
-        description="Ledger positions valued at the latest stored Upstox close or AMFI NAV."
+        description="Ledger positions valued at the live price while the market is open, else at the latest Upstox close, and funds at the latest AMFI NAV."
         meta={data ? <span className={styles.hint}>Read on {formatIstDate(data.as_of)} from the latest close or NAV stored by then</span> : undefined}
       />
       {holdings.isPending && <LoadingSkeleton shapes={['summary', 'table']}>Loading the holdings.</LoadingSkeleton>}
@@ -625,10 +653,17 @@ export function HoldingsScreen() {
       )}
       {data && data.accounts.length > 0 && table && (
         <>
+          {read && <LiveAlertsCard alerts={liveAlerts(heldNames(read), view)} />}
           <Card title="All accounts">
             <div className={styles.summaryHero}>
               <TotalsList totals={data.totals} name="All accounts" show={setCalculation} />
             </div>
+            {data.live > 0 && (
+              <p className={styles.hint}>
+                {data.live} {data.live === 1 ? 'holding is' : 'holdings are'} valued at the {view.open && view.feed?.health === 'live' ? 'live price' : 'last trade'} and the rest at the latest close or NAV. XIRR stays at
+                the stored closes.
+              </p>
+            )}
             <UnlottedNote totals={data.totals} />
             {data.totals.unpriced > 0 && (
               <p className={styles.hint}>
@@ -662,7 +697,7 @@ export function HoldingsScreen() {
                     <h3 className={styles.subhead}>At Groww, lots not imported yet</h3>
                     <p className={styles.hint}>
                       Groww&apos;s quantity and average price from its sync of {formatIstDate(group.without_lots[0].reconciliation.as_of)}, valued at the latest
-                      stored close. Upload the Groww trade export below for their lots, cost, gain and tax preview.
+                      price. Upload the Groww trade export below for their lots, cost, gain and tax preview.
                     </p>
                     <DataTable
                       caption={`Groww holdings in ${name} without lots`}

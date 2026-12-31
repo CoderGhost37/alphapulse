@@ -137,8 +137,8 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
       noCall(),
     ],
     hedge: [
-      { symbol: 'GOLDBEES', name: 'Nippon India ETF Gold BeES', quantity: '440', value: '52800.00' },
-      { symbol: 'SILVERBEES', name: 'Nippon India Silver ETF', quantity: '298', value: '32618.00' },
+      { isin: 'INF204KB17I5', symbol: 'GOLDBEES', name: 'Nippon India ETF Gold BeES', quantity: '440', close: '120.00', value: '52800.00' },
+      { isin: 'INF204KC1402', symbol: 'SILVERBEES', name: 'Nippon India Silver ETF', quantity: '298', close: '109.46', value: '32618.00' },
     ],
     since: null,
     ...overrides,
@@ -146,5 +146,5 @@ export function day(overrides: Partial<TodayDay> = {}): TodayDay {
 }
 
 export function today(overrides: Partial<Today> = {}): Today {
-  return { waiting: null, groww_synced_at: '2026-12-23T03:20:00Z', closed: false, closes_at: '2026-12-23T15:30:00+05:30', day: day(), ...overrides }
+  return { waiting: null, groww_synced_at: '2026-12-23T03:20:00Z', closed: false, opens_at: '2026-12-23T09:15:00+05:30', closes_at: '2026-12-23T15:30:00+05:30', day: day(), ...overrides }
 }

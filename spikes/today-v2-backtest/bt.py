@@ -5,6 +5,7 @@ Whole shares, Groww delivery charges (final3.charges) plus 0.2% slippage a side,
 gains tax lot by lot under today's law (STCG 20%, LTCG 12.5% over Rs 1.25 lakh, 4% cess, set-off
 and 8-year carry-forward), settled from cash after each day's sales. Research code: floats.
 """
+import os
 import sys
 from dataclasses import dataclass, field, replace
 
@@ -38,8 +39,14 @@ def tick(p):
     return next(s for u, s in TICKS if u is None or p < u)
 
 
-def limit_of(c):
-    raised = c * 1.01
+# The close against the highest high of the last 252 sessions, the close's own included, percent:
+# what Today shows as the distance from the 52-week high. Written by high.py.
+_FH = "/home/kushagra/.cache/today-v2/from_high.npy"
+FROM_HIGH = np.load(_FH) if os.path.exists(_FH) else np.full((T, N), np.nan)
+
+
+def limit_of(c, pct=1.0):
+    raised = c * (1 + pct / 100)
     s = tick(raised)
     return np.floor(raised / s) * s
 
@@ -65,6 +72,19 @@ class Cfg:
     topup: bool = True
     cooldown: int = 0
     sector_cap: int | None = None  # None: max(2, round(slots / 4))
+    # Iteration 6: a new stock is bought only with its close this far from the 52-week high, percent.
+    high_from: float | None = None  # skip a stock nearer the high than this, e.g. -1
+    high_to: float | None = None  # skip a stock further under the high than this, e.g. -10
+    no_banks: bool = False
+    limit_pct: float | None = 1.0  # None: no limit, buy at the trade session's close
+    # The live order book: a placed buy keeps its slot and its sector all day, filled or not, and
+    # its fill with slippage never passes its limit.
+    reserve: bool = False
+    # What a filled buy pays. low: the lower of its limit and that close, as iterations 1 to 5
+    # had it. limit: always its limit, the worst a resting order can do. close: that close, and
+    # only when it is at or under the limit, an order placed in the last minutes.
+    fill: str = "low"
+    same_day: bool = False  # trade at the signal's own close: a check just before the close
 
 
 def _mom(r):
@@ -149,7 +169,7 @@ def run(cfg: Cfg, start="2006-06-01", end=None, cash0=600000.0):
         return n
 
     for i in range(s0, e0):
-        t = i + 1
+        t = i if cfg.same_day else i + 1
         if FYS[t] != tax.year:
             cash -= tax.settle()
             tax.roll(FYS[t])
@@ -252,15 +272,24 @@ def run(cfg: Cfg, start="2006-06-01", end=None, cash0=600000.0):
             if j in lots:
                 if not cfg.topup or qty(j) * c >= slot / 2:
                     continue
+            if j not in lots:
+                fh = FROM_HIGH[i, j]
+                if cfg.high_from is not None and not fh < cfg.high_from:
+                    continue
+                if cfg.high_to is not None and not fh >= cfg.high_to:
+                    continue
+                if cfg.no_banks and SECTOR[j] == "banks":
+                    continue
             cands.append((R[i, j], j, c))
         cands.sort()
         if cfg.sizing == "invatr":
             ref = float(np.median(np.where(R[i] < OUT, ATR[i] / CL[i], np.nan)[np.isfinite(ATR[i] / CL[i]) & (R[i] < OUT)]))
         placed = 0
+        unfilled = 0
         for r, j, c in cands:
             new = j not in lots
             sec = SECTOR[j]
-            if new and len(lots) >= cfg.slots:
+            if new and len(lots) + unfilled >= cfg.slots:
                 break
             if new and sec and held_secs.get(sec, 0) >= cap:
                 continue
@@ -271,7 +300,7 @@ def run(cfg: Cfg, start="2006-06-01", end=None, cash0=600000.0):
                 top = 20 if cfg.mode == "daily" else cfg.buy_rank
                 w = 1.5 - (min(r, top) - 1) / max(top - 1, 1)
             target = slot * w * mult - (qty(j) * c if not new else 0)
-            L = limit_of(c)
+            L = limit_of(c, cfg.limit_pct or 0.0)
             want = int(target // (L * 1.002))
             if want < 1 or (new and want * L < slot * mult * 0.5):
                 continue
@@ -285,15 +314,23 @@ def run(cfg: Cfg, start="2006-06-01", end=None, cash0=600000.0):
             # fill at the next session if its low reaches the limit
             lo = LOW[t, j]
             p_next = PX[t, j]
-            if np.isfinite(lo):
-                if lo > L:
+            if cfg.limit_pct is None or cfg.same_day:
+                fill = p_next
+            elif np.isfinite(lo):
+                if lo > L or (cfg.fill == "close" and p_next > L):
+                    if cfg.reserve and new:
+                        unfilled += 1
+                        if sec:
+                            held_secs[sec] = held_secs.get(sec, 0) + 1
                     continue
-                fill = min(L, p_next)
+                fill = L if cfg.fill == "limit" else min(L, p_next)
             else:
                 if p_next > L:
                     continue
                 fill = p_next
             fill *= 1 + SLIP
+            if cfg.reserve and cfg.limit_pct is not None and not cfg.same_day:
+                fill = min(fill, L)
             amt = fit * fill
             ch = charges("buy", amt)
             if amt + ch > cash:

@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Holding, HoldingLots, Holdings, HoldingTotals, Xirr } from '../api/holdings'
+import type { LiveQuote } from '../api/live'
+import { FakeEventSource, feed } from '../test/eventSource'
 import { renderApp } from '../test/renderApp'
 
 const XIRR: Xirr = {
@@ -190,7 +192,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function stubApi(holdings: Holdings = HOLDINGS) {
+function stubApi(holdings: Holdings = HOLDINGS, session: { opens_at: string; closes_at: string } | null = null) {
   const asked: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -198,6 +200,7 @@ function stubApi(holdings: Holdings = HOLDINGS) {
       const url = new URL(request.url)
       asked.push(`${url.pathname}${url.search}`)
       if (url.pathname === '/api/holdings') return json(holdings)
+      if (url.pathname === '/api/calendar') return json({ today_session: session })
       if (url.pathname === '/api/holdings/INE002A01018/lots') return json(LOTS)
       return json({ detail: 'Not found' }, 404)
     }),
@@ -398,5 +401,78 @@ describe('Holdings', () => {
     expect(empty).toHaveTextContent('Holdings arrive with the daily Groww sync.')
     expect(empty).toHaveTextContent('upload the Groww trade export on this page')
     expect(within(empty!).queryByRole('link')).not.toBeInTheDocument()
+  })
+})
+
+describe('Holdings at live prices', () => {
+  const SESSION = { opens_at: '2026-11-20T09:15:00+05:30', closes_at: '2026-11-20T15:30:00+05:30' }
+  const AT = '2026-11-20T10:59:50+05:30'
+  let cached: () => unknown[] = () => []
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function show(session: typeof SESSION | null, quote: Partial<LiveQuote> = {}, nse: 'NORMAL_OPEN' | 'NORMAL_CLOSE' = 'NORMAL_OPEN') {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T11:00:00+05:30'))
+    stubApi(HOLDINGS, session)
+    const app = renderApp('/portfolio')
+    const table = await screen.findByRole('table', { name: 'Holdings in Groww demat, Main' })
+    await act(async () => {})
+    cached = () => app.queryClient.getQueryCache().findAll({ queryKey: ['holdings'] }).map((query) => query.state.data)
+    const live = feed('live', AT)
+    const quotes = { 'isin:INE002A01018': { price: '1300.00', previous_close: '1250.00', traded_at: AT, quantity: 1, circuit: null, ...quote } }
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: true, quotes, feed: { ...live, status: { ...live.status!, nse, written_at: AT } } }))
+    return within(within(table).getByRole('row', { name: /Reliance/ }))
+  }
+
+  it('shows the value and gain at the live price, with the arithmetic behind them', async () => {
+    const row = await show(SESSION)
+    expect(row.getByText('₹7,800.00')).toBeInTheDocument()
+    expect(row.getByText('+₹1,794.00')).toBeInTheDocument()
+    expect(row.getByText('Live · 10:59:50 IST')).toBeInTheDocument()
+    expect(screen.getByText(/^1 holding is valued at the live price/)).toBeInTheDocument()
+    await userEvent.click(row.getByRole('button', { name: /^Value of RELIANCE/ }))
+    expect(within(screen.getByRole('dialog')).getByText('6 × ₹1,300.00')).toBeInTheDocument()
+  })
+
+  it('takes the quantities, costs and gains off the page and out of the cache when the stream says the portfolio is hidden', async () => {
+    const row = await show(SESSION)
+    expect(row.getByText('+₹1,794.00')).toBeInTheDocument()
+    expect(cached()).toEqual([HOLDINGS])
+
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', book_visible: false, quotes: {}, feed: feed('live', AT) }))
+
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/Reliance|6,006|7,800|1,794|7,500|1,494/)
+    expect(cached().filter((data) => data !== undefined)).toEqual([])
+  })
+
+  it('says the market is closed when the calendar has no session, and tells no big move', async () => {
+    const row = await show(null, { price: '1100.00' })
+    expect(row.getByText('Market closed · last trade 20 Nov 2026, 10:59 IST')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
+  })
+
+  it('tells a fall of 8% or more on a holding', async () => {
+    await show(SESSION, { price: '1150.00' })
+    expect(within(screen.getByRole('region', { name: 'Big moves now' })).getByRole('listitem')).toHaveTextContent('RELIANCE Down ▼−8.0% since the previous close')
+  })
+
+  it('tells no big move once NSE says the market is closed, though the calendar has it open', async () => {
+    const row = await show(SESSION, { price: '1150.00', circuit: 'lower' }, 'NORMAL_CLOSE')
+    expect(row.getByText('Live · 10:59:50 IST')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the stored value when NSE’s previous close is missing, since a split could explain the price', async () => {
+    const row = await show(SESSION, { price: '625.00', previous_close: null })
+    expect(row.getByText('₹7,500.00')).toBeInTheDocument()
+    expect(row.queryByText(/^Live/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^1 holding is valued/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Big moves now' })).not.toBeInTheDocument()
   })
 })

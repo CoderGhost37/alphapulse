@@ -35,7 +35,7 @@ from alphapulse.upstox import (
     UpstoxUnavailableError,
     open_client,
 )
-from alphapulse.upstox.client import INSTRUMENTS_URL
+from alphapulse.upstox.client import INSTRUMENTS_URL, CircuitLimits
 from alphapulse.upstox.corporate_actions import ActionKey, ActionTerms, ListedActions
 from alphapulse.upstox.keys import EquityKey, IndexKey
 from alphapulse.upstox.limiter import UPSTOX_WINDOWS, RateLimiter
@@ -924,3 +924,60 @@ def test_a_holiday_list_that_is_not_a_list_fails_the_read(harness: Harness) -> N
     harness.upstox.answer = lambda _: httpx2.Response(200, content=body, headers=JSON)
     with harness.client() as client, pytest.raises(UpstoxResponseError, match="not a list"):
         client.market_holidays()
+
+
+LOCKED, NO_BAND, GOLD = "INE002A01018", "INE009A01021", "INF204KB17I5"
+
+
+def full_quote(isin: str, lower: object, upper: object) -> dict[str, object]:
+    return {
+        "instrument_token": f"NSE_EQ|{isin}",
+        "last_price": 100.0,
+        "lower_circuit_limit": lower,
+        "upper_circuit_limit": upper,
+    }
+
+
+def quotes_answer(data: object) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda _: httpx2.Response(
+        200, content=json.dumps({"status": "success", "data": data}).encode(), headers=JSON
+    )
+
+
+def test_circuit_limits_come_in_one_request_mapped_by_instrument_key(harness: Harness) -> None:
+    harness.upstox.answer = quotes_answer(
+        {
+            "NSE_EQ:RELIANCE": full_quote(LOCKED, 1238.1, 1513.2),
+            # Upstox states no band for it, or a zero one.
+            "NSE_EQ:INFY": full_quote(NO_BAND, None, None),
+            "NSE_EQ:GOLDBEES": full_quote(GOLD, 0, 0),
+        }
+    )
+    with harness.client() as client:
+        found = client.circuit_limits([LOCKED, NO_BAND, GOLD])
+
+    assert found == {LOCKED: CircuitLimits(Decimal("1238.1"), Decimal("1513.2"))}
+    (request,) = harness.upstox.requests
+    assert str(request.url).endswith(
+        f"/v2/market-quote/quotes?instrument_key=NSE_EQ|{LOCKED},NSE_EQ|{NO_BAND},NSE_EQ|{GOLD}"
+    )
+
+
+def test_circuit_limits_take_1_to_500_names(harness: Harness) -> None:
+    harness.upstox.answer = quotes_answer({})
+    names = [f"INE{n:03d}T01010" for n in range(501)]
+    with harness.client() as client:
+        for bad in ([], names):
+            with pytest.raises(ValueError):
+                client.circuit_limits(bad)
+        assert client.circuit_limits(names[:500]) == {}
+    assert len(harness.upstox.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "data", [{"NSE_EQ:X": {"last_price": 1}}, {"NSE_EQ:X": full_quote(LOCKED, "1", 2)}]
+)
+def test_a_quote_in_another_shape_fails_the_read(harness: Harness, data: object) -> None:
+    harness.upstox.answer = quotes_answer(data)
+    with harness.client() as client, pytest.raises(UpstoxResponseError):
+        client.circuit_limits([LOCKED])

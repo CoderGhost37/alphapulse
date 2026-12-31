@@ -249,10 +249,12 @@ TodayCallOut = Annotated[
 
 
 class TodayHedgeOut(BaseModel):
+    isin: str
     symbol: str
     name: str
     quantity: str
-    value: str | None
+    close: str | None = Field(description="Null without a close of the prices session.")
+    value: str | None = Field(description="Null when `close` is.")
 
 
 class TodayNewOut(BaseModel):
@@ -331,11 +333,19 @@ class TodayOut(BaseModel):
     closed: bool = Field(
         description="Today's session has closed, so none of the day's orders is today's to place."
     )
+    opens_at: IstDatetime | None = Field(
+        description="When today's session opens, by the stored market calendar. Null on a day "
+        "with no session."
+    )
     closes_at: IstDatetime | None = Field(
         description="When today's session closes, null on a day with no session. From then on "
         "`closed` is true, so a page left open words nothing as today's after it."
     )
     day: TodayDayOut | None
+
+
+def _hedge_close(hedge: store.Hedge, session: date) -> Decimal | None:
+    return hedge.close.price if hedge.close and hedge.close.day == session else None
 
 
 def _sale(call: rule.Sell | rule.Trim, progress: Progress | None) -> TodaySellOut | TodayTrimOut:
@@ -424,16 +434,15 @@ def _day(found: store.Today) -> TodayDayOut | None:
         calls=[_call(c, progress, day) for c in day.calls],
         hedge=[
             TodayHedgeOut(
+                isin=h.isin,
                 symbol=h.symbol,
                 name=h.name,
                 quantity=_count(h.quantity),
-                value=_maybe_money(
-                    None
-                    if h.close is None or h.close.day != day.prices_session
-                    else h.quantity * h.close.price
-                ),
+                close=_maybe_money(close),
+                value=_maybe_money(None if close is None else h.quantity * close),
             )
             for h in stored.body.hedge
+            for close in [_hedge_close(h, day.prices_session)]
         ],
         since=_since(found.since),
     )
@@ -443,11 +452,12 @@ def _day(found: store.Today) -> TodayDayOut | None:
 def today(db: Db, now: Now) -> TodayOut:
     found = store.today(db, now)
     synced: datetime | None = found.groww_synced_at
-    closes_at: datetime | None = found.closes_at
+    session = found.session
     return TodayOut(
         waiting=found.waiting,
         groww_synced_at=synced,
         closed=found.closed,
-        closes_at=closes_at,
+        opens_at=None if session is None else session.opens_at,
+        closes_at=None if session is None else session.closes_at,
         day=_day(found),
     )

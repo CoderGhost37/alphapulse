@@ -5,6 +5,7 @@ for the routes that return Kushagra's book.
 """
 
 import math
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -20,7 +21,7 @@ from alphapulse.system_api import IstDatetime
 # never grants, so a form or script on another site cannot send it.
 CSRF_HEADER = "X-AlphaPulse-CSRF"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-_LOG_IN = "Log in to continue."
+LOG_IN = "Log in to continue."
 _BAD_LOGIN = 'Send JSON of the form {"password": "..."}.'
 PORTFOLIO_LOCKED = "Unlock the portfolio to see this."
 
@@ -96,7 +97,7 @@ def require_session(request: Request, response: Response) -> None:
         if not auth.password_is_set(db):
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, auth.NO_PASSWORD)
         if not _live_session(request, response, db):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, _LOG_IN)
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, LOG_IN)
 
 
 def _portfolio_access(request: Request, db: Session) -> auth.PortfolioAccess:
@@ -118,6 +119,25 @@ def book_visible(request: Request) -> bool:
 
 
 BookVisible = Annotated[bool, Depends(book_visible)]
+
+
+@dataclass(frozen=True)
+class Access:
+    logged_in: bool
+    book_visible: bool
+
+
+def access_now(request: Request) -> Access:
+    """What the request's cookies open at this moment, for a response that outlives its gates.
+    It extends nothing, so an open stream does not keep a session alive.
+    """
+    with _db(request) as db:
+        return Access(
+            logged_in=auth.session_is_live(
+                db, request.cookies.get(auth.COOKIE_NAME), _now(request)
+            ),
+            book_visible=_portfolio_access(request, db).book_visible,
+        )
 
 
 def require_portfolio_unlock(visible: BookVisible) -> None:
@@ -284,7 +304,7 @@ def unlock_portfolio(request: Request, body: Annotated[bytes, Depends(_login_bod
         except auth.NoPortfolioLockError:
             raise HTTPException(status.HTTP_409_CONFLICT, auth.NO_PORTFOLIO_LOCK) from None
         except auth.NoSessionError:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, _LOG_IN) from None
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, LOG_IN) from None
         except auth.WrongPasswordError:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong portfolio password.") from None
         except auth.LockedOutError as locked:
