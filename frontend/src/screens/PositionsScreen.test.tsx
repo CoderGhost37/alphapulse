@@ -36,7 +36,10 @@ function position(overrides: Partial<Position> = {}): Position {
     stop_missing: null,
     call: { verb: 'hold', rank: 12, state: null, later: null, why: null },
     call_missing: null,
-    turning: [{ on: '2025-11-02', days: 153, quantity: '6' }],
+    turning: [
+      { on: '2025-11-02', days: 153, quantity: '6' },
+      { on: '2026-01-10', days: 222, quantity: '3' },
+    ],
     turning_missing: null,
     tax: { tax: '61.00', refused: null },
     ...overrides,
@@ -133,7 +136,7 @@ describe('Positions', () => {
     expect(held.getByText('No Nifty 500 close is stored yet.')).toBeInTheDocument()
     expect(held.getByText('₹10.25 a share (6.82%) above the line at ₹140.00')).toBeInTheDocument()
     expect(held.getByText('Hold · rank 12')).toBeInTheDocument()
-    expect(held.getByText('6 turn long-term in 153 days, on 2 Nov 2025')).toBeInTheDocument()
+    expect(held.getByText('6 turn long-term in 153 days, on 2 Nov 2025; 3 on 10 Jan 2026')).toBeInTheDocument()
     expect(held.getByText('₹61.00')).toBeInTheDocument()
     expect(screen.getByText('The market is open. Prices are live from the feed and refresh every 30 seconds.')).toBeInTheDocument()
   })

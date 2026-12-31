@@ -17,6 +17,7 @@ from ledger_seed import (
     BUY,
     GOLDBEES,
     NOW,
+    SELL,
     close,
     demat,
     entry,
@@ -570,6 +571,22 @@ def test_the_close_before_is_found_on_a_leap_day(session: Session) -> None:
     close(session, stock, date(2028, 2, 29), "101")
     found = closes_before(session, {stock.id: date(2028, 2, 29)})
     assert found == {stock.id: (date(2028, 2, 28), Decimal(100))}
+
+
+def test_lots_that_do_not_add_up_say_why_and_not_that_the_counts_differ(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    with Session(clean_ops) as session:
+        account = groww_account(session)
+        assert account is not None
+        # A sale from before anything was bought, which the ledger itself refuses to add.
+        sale = trade(session, account, isin(HELD), entry(SELL, SECOND_BUY, "5", "90"))
+        sale.trade_date = date(2024, 1, 2)
+        session.commit()
+    built(clean_ops)
+    (position,) = get(at(MONDAY, 10))["positions"]
+    assert position["entry"] is None
+    assert position["entry_missing"].startswith("The holding's lots do not add up.")
 
 
 def lot(acquired_on: date, available_from: date, cost: str) -> Lot:

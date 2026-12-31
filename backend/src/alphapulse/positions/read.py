@@ -304,15 +304,15 @@ def _entry(row: HoldingValue | None, found: Check, today: date) -> Entry | str:
             "No trade of this holding is on file, so what it cost is not known. Upload the "
             "Groww trade export on Portfolio."
         )
+    issues = [describe(i, row.book) for i in row.book.issues if i.kind not in NOT_BLOCKING]
+    if issues:
+        return f"The holding's lots do not add up. {' '.join(issues)}"
     if found.status is Reconciliation.UNRECONCILED:
         return (
             f"Groww shows {_units(found.reported)} and the lots hold "
             f"{_units(found.held or ZERO)}, so what it cost is not known until they agree. "
             "Upload the Groww trade export on Portfolio."
         )
-    issues = [describe(i, row.book) for i in row.book.issues if i.kind not in NOT_BLOCKING]
-    if issues:
-        return f"The holding's lots do not add up. {' '.join(issues)}"
     lots = tuple(
         lot for lot in row.book.lots if lot.remaining_quantity > 0 and lot.available_from <= today
     )

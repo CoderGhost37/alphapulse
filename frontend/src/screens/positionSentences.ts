@@ -139,10 +139,10 @@ export function stopNote(stop: PositionStop): string | null {
 export function longTermLine(position: Position): string | null {
   const turning = position.turning
   if (turning === null) return null
-  const first = turning[0]
+  const [first, ...later] = turning
   if (first === undefined) return 'All long-term'
-  const rest = turning.length > 1 ? ` (+${turning.length - 1} later)` : ''
-  return `${formatQuantity(first.quantity)} turn long-term in ${first.days} ${first.days === 1 ? 'day' : 'days'}, on ${formatIstDate(first.on)}${rest}`
+  const next = `${formatQuantity(first.quantity)} turn long-term in ${first.days} ${first.days === 1 ? 'day' : 'days'}, on ${formatIstDate(first.on)}`
+  return [next, ...later.map((part) => `${formatQuantity(part.quantity)} on ${formatIstDate(part.on)}`)].join('; ')
 }
 
 export function taxLine(tax: PositionTax): string {
