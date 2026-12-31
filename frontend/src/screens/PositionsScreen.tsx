@@ -91,11 +91,15 @@ const CELLS: readonly Column<Position>[] = [
     numeric: true,
     cell: (p) =>
       p.price === null ? (
-        WORDS.noPrice
+        <Lines>
+          <span>{WORDS.noPrice}</span>
+          <Note>{p.quote_left_out}</Note>
+        </Lines>
       ) : (
         <Lines>
           <span>{formatInr(p.price.price)}</span>
           <Note>{priceLabel(p.price)}</Note>
+          <Note>{p.quote_left_out}</Note>
         </Lines>
       ),
   },
@@ -116,7 +120,10 @@ const CELLS: readonly Column<Position>[] = [
     numeric: true,
     cell: (p) =>
       p.gain === null ? (
-        WORDS.notKnown
+        <Lines>
+          <span>{WORDS.notKnown}</span>
+          <Note>{p.gain_missing}</Note>
+        </Lines>
       ) : (
         <Lines>
           <Change kind="inr" value={p.gain} />

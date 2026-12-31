@@ -26,7 +26,7 @@ from ledger_seed import (
     trade,
 )
 from redis import Redis
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 from test_daily_store import MONDAY, at, close_of, ids, run, sync
 from trendcalm_seed import SIGNAL, isin, weekdays
@@ -37,6 +37,7 @@ from alphapulse.daily.store import NIFTY500
 from alphapulse.holdings.broker import groww_account
 from alphapulse.holdings.day_change import closes_before
 from alphapulse.ledger.accounts import create_account
+from alphapulse.ledger.actions import add_action
 from alphapulse.ledger.rebuild import rebuild_with_dependents
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
 from alphapulse.lots.engine import FromTransaction, Lot, TransactionId
@@ -52,9 +53,10 @@ from alphapulse.models.enums import (
     Source,
 )
 from alphapulse.overview.twin import Close
+from alphapulse.positions import read
 from alphapulse.positions.read import INDICES, NoVersus, Versus, versus
 from alphapulse.settings import Settings
-from alphapulse.tax.plan import PlannedSale, plan_tax
+from alphapulse.tax.plan import PlannedSale, SellAllTax, plan_tax, sell_all_tax
 from alphapulse.tax.rules import sync_tax_rules
 from alphapulse.upstox.feed_wire import SegmentStatus
 
@@ -96,18 +98,22 @@ def writer(redis: Redis) -> Iterator[LiveWriter]:
 
 def status(writer: LiveWriter, phase: Phase, when: datetime) -> None:
     writer.write_status(
-        FeedStatus(
-            phase=phase,
-            since=when,
-            written_at=when,
-            indices=1,
-            held=1,
-            watched=0,
-            left_out=0,
-            nse=SegmentStatus.NORMAL_OPEN,
-            last_frame_at=when,
-            quotes_last_minute=10,
-            reconnects=0,
+        # Validated from a dict, so it holds with and without the `today` count of PR #159.
+        FeedStatus.model_validate(
+            {
+                "phase": phase,
+                "since": when,
+                "written_at": when,
+                "indices": 1,
+                "held": 1,
+                "watched": 0,
+                "today": 0,
+                "left_out": 0,
+                "nse": SegmentStatus.NORMAL_OPEN,
+                "last_frame_at": when,
+                "quotes_last_minute": 10,
+                "reconnects": 0,
+            }
         )
     )
 
@@ -148,9 +154,14 @@ def bought(engine: Engine, k: int, on: date, quantity: str, price: str) -> None:
         session.commit()
 
 
-def quoted(writer: LiveWriter, k: int, price: str, previous: str, when: datetime) -> None:
+def quoted(
+    writer: LiveWriter, k: int, price: str | Decimal, previous: str | Decimal | None, when: datetime
+) -> None:
     quote = Quote(
-        price=Decimal(price), previous_close=Decimal(previous), traded_at=when, quantity=1
+        price=Decimal(price),
+        previous_close=None if previous is None else Decimal(previous),
+        traded_at=when,
+        quantity=1,
     )
     writer.write_quotes({Symbol("isin", isin(k)): quote}, snapshot=False)
     status(writer, Live(), when)
@@ -275,7 +286,8 @@ def test_a_live_quote_prices_the_holding_and_changes_no_call(
     built(clean_ops)
     before = get(at(MONDAY, 10))["positions"][0]
     traded = at(MONDAY, 10, 1)
-    price, previous = Decimal("150.25"), Decimal("149.00")
+    previous = close_of(ids, held, SIGNAL)
+    price = previous + Decimal("1.25")
     quote = Quote(price=price, previous_close=previous, traded_at=traded, quantity=5)
     writer.write_quotes({Symbol("isin", isin(HELD)): quote}, snapshot=True)
     status(writer, Live(), traded)
@@ -284,7 +296,8 @@ def test_a_live_quote_prices_the_holding_and_changes_no_call(
     assert after["price"]["basis"] == "live"
     assert Decimal(after["price"]["price"]) == price
     assert after["price"]["traded_at"] == traded.isoformat()
-    assert after["value"] == "1502.50" and after["gain"] == "382.50"
+    assert after["quote_left_out"] is None
+    assert after["value"] == paisa(10 * price) and after["gain"] == paisa(10 * price - 1120)
     assert after["day_change"] == "12.50"
     assert after["call"] == before["call"]
     assert after["stop"]["met"] == before["stop"]["met"]
@@ -360,10 +373,11 @@ def test_a_buy_waits_for_a_close_of_its_own_day_before_the_index_comparison(
 ) -> None:
     bought(clean_ops, 5, MONDAY, "10", "150")
     sync(clean_ops, at(MONDAY, 16), {held: "10", ids[5]: "10"})
-    quoted(writer, 5, "151", "149", at(MONDAY, 15, 29))
+    last = close_of(ids, ids[5], SIGNAL)
+    quoted(writer, 5, last + 2, last, at(MONDAY, 15, 29))
     body = get(at(MONDAY, 17))
     new = row(body, 5)
-    assert new["gain"] == "10.00"
+    assert new["gain"] == paisa(10 * (last + 2) - 1500)
     assert [v["excess_pct"] for v in new["versus"]] == [None, None]
     assert "waits for the close" in new["versus"][0]["reason"]
     # The total compares the other holding alone, and says one is left out.
@@ -507,16 +521,218 @@ def test_a_confirmed_split_waits_for_a_price_and_a_count_from_after_it(
     quoted(writer, HELD, "15", "14.9", at(tuesday, 10))
     assert get(at(tuesday, 10))["positions"][0]["value"] is None
 
-    # Two sessions on, the count and the quote are settled; the stored close still is not.
+    # Two sessions on, the count is settled and a close from after the split is stored.
+    with Session(clean_ops) as session:
+        close(session, session.get_one(Instrument, held), date(2025, 6, 4), "14.90")
+        session.commit()
     sync(clean_ops, at(thursday, 8, 50), {held: "100"})
     quoted(writer, HELD, "15", "14.9", at(thursday, 10))
-    body = get(at(thursday, 10))
-    (position,) = body["positions"]
+    (position,) = get(at(thursday, 10))["positions"]
     assert (position["value"], position["gain"]) == ("1500.00", "380.00")
-    assert [v["excess_pct"] for v in position["versus"]] == [None, None]
-    assert "after its split" in position["versus"][0]["reason"]
-    assert [v["excess_pct"] for v in body["totals"]["versus"]] == [None, None]
-    assert body["totals"]["versus_left_out"] == 1
+
+
+@pytest.mark.parametrize("sent", ["moved", "missing"])
+def test_a_quote_on_another_basis_than_the_stored_close_reprices_nothing(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter, sent: str
+) -> None:
+    built(clean_ops)
+    before = get(at(MONDAY, 10))
+    last = close_of(ids, held, SIGNAL)
+    # A tenth of the close, as on the ex-date of a split no source has listed yet.
+    previous = (last / 10).quantize(Decimal("0.01")) if sent == "moved" else None
+    quoted(writer, HELD, (last / 10).quantize(Decimal("0.01")) + 1, previous, at(MONDAY, 10, 1))
+    after = get(at(MONDAY, 10, 2))
+    (position,), (stored,) = after["positions"], before["positions"]
+    assert position["quote_left_out"]
+    assert position["price"]["basis"] == "close" and position["day_change"] is None
+    for figure in ("price", "value", "gain", "stop", "tax", "versus", "call"):
+        assert position[figure] == stored[figure]
+    assert after["totals"] == before["totals"]
+
+    # A count that does not match the lots may be from after the split: no value then.
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "100"})
+    (counted,) = get(at(MONDAY, 10, 2))["positions"]
+    if sent == "moved":
+        assert counted["value"] is None and counted["unsettled"]
+
+
+def test_a_previous_close_a_rounding_away_from_the_stored_one_still_counts(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    built(clean_ops)
+    last = close_of(ids, held, SIGNAL)
+    quoted(writer, HELD, last + 1, last * Decimal("1.004"), at(MONDAY, 10, 1))
+    assert get(at(MONDAY, 10, 2))["positions"][0]["price"]["basis"] == "live"
+    quoted(writer, HELD, last + 1, last * Decimal("1.006"), at(MONDAY, 10, 1))
+    assert get(at(MONDAY, 10, 2))["positions"][0]["price"]["basis"] == "close"
+
+
+def test_a_stop_line_from_before_the_history_was_adjusted_is_withheld(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    built(clean_ops)
+    assert get(at(MONDAY, 10))["positions"][0]["stop"] is not None
+    with Session(clean_ops) as session:
+        session.execute(
+            update(PriceBar)
+            .where(PriceBar.instrument_id == held)
+            .values({c: getattr(PriceBar, c) / 10 for c in ("open", "high", "low", "close")})
+        )
+        session.commit()
+    (position,) = get(at(MONDAY, 10))["positions"]
+    assert position["stop"] is None and "old price" in position["stop_missing"]
+
+
+def test_a_quote_from_an_older_session_is_never_the_price(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    """The feed's last quote of a stock he bought later, whose closes are not stored."""
+    with Session(clean_ops) as session:
+        session.execute(delete(PriceBar).where(PriceBar.instrument_id == ids[5]))
+        session.commit()
+    bought(clean_ops, 5, SIGNAL, "10", "100")
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10", ids[5]: "10"})
+    quoted(writer, 5, "200", "150", datetime(2025, 5, 7, 15, 29, tzinfo=IST))
+    body = get(at(MONDAY, 10))
+    old = row(body, 5)
+    assert "too old" in old["quote_left_out"]
+    assert (old["price"], old["value"], old["gain"], old["day_change"]) == (None,) * 4
+    assert old["tax"]["tax"] is None and body["totals"]["value_left_out"] == 1
+
+    # With nothing stored to check it against, even a trade of today is left out.
+    quoted(writer, 5, "200", "150", at(MONDAY, 10))
+    fresh = row(get(at(MONDAY, 10)), 5)
+    assert fresh["price"] is None and "No close is stored" in fresh["quote_left_out"]
+
+
+def test_an_old_quote_leaves_the_stored_close_and_its_figures(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at >= datetime(2025, 5, 28, tzinfo=IST),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10"})
+    last = close_of(ids, held, date(2025, 5, 27))
+    # Newer than the close and on its basis, but of Thursday, two sessions before Monday.
+    quoted(writer, HELD, last + 5, last, at(THURSDAY, 15, 29))
+    (position,) = get(at(MONDAY, 9, 5))["positions"]
+    assert position["price"]["day"] == "2025-05-27" and position["quote_left_out"]
+    # Friday's is the session before, so it is the last trade.
+    quoted(writer, HELD, last + 5, last, at(SIGNAL, 15, 29))
+    (position,) = get(at(MONDAY, 9, 5))["positions"]
+    assert position["price"]["basis"] == "last_trade" and position["day_change"] == "50.00"
+
+
+def test_a_price_from_before_the_buy_makes_no_gain_day_change_or_tax(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    bought(clean_ops, 5, MONDAY, "10", "50")
+    sync(clean_ops, at(MONDAY, 9, 5), {held: "10", ids[5]: "10"})
+    body = get(at(MONDAY, 9, 10))
+    new = row(body, 5)
+    assert new["price"]["day"] == "2025-05-30" and new["value"] is not None
+    assert (new["gain"], new["gain_pct"], new["day_change"]) == (None, None, None)
+    assert "newest shares came" in new["gain_missing"]
+    assert new["tax"] == {"tax": None, "refused": new["gain_missing"]}
+    assert body["totals"]["gain_left_out"] == 1 and body["totals"]["tax_left_out"] == 1
+
+    last = close_of(ids, ids[5], SIGNAL)
+    quoted(writer, 5, last, last, at(MONDAY, 10))
+    now = row(get(at(MONDAY, 10)), 5)
+    assert now["gain_missing"] is None and now["gain"] == paisa(10 * last - 500)
+    assert now["tax"]["tax"] is not None
+
+
+def test_a_close_over_a_week_old_estimates_no_tax(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    late = date(2025, 6, 9)
+    sync(clean_ops, at(late, 8, 52), {held: "10"})
+    (position,) = get(at(late, 9))["positions"]
+    assert position["tax"]["tax"] is None and "more than" in position["tax"]["refused"]
+
+
+def test_shares_of_a_demerged_company_wait_for_their_price_and_their_credit(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    """Stock 3 demerges on Monday and allots a share of stock 5 for each of its 10."""
+    child, tuesday = ids[5], date(2025, 6, 3)
+    with Session(clean_ops) as session:
+        add_action(
+            session,
+            session.get_one(Instrument, held),
+            CorporateActionType.DEMERGER,
+            MONDAY,
+            1,
+            1,
+            now=at(MONDAY, 9),
+            child=session.get_one(Instrument, child),
+            cost_share_percent=Decimal(30),
+        )
+        session.commit()
+
+    # Groww has credited the shares, but the only price is from before they existed.
+    sync(clean_ops, at(MONDAY, 16), {held: "10", child: "10"})
+    body = get(at(MONDAY, 17))
+    for position in body["positions"]:
+        assert position["reconciliation"] == "reconciled" and position["unsettled"]
+        assert (position["value"], position["gain"], position["entry"]) == (None, None, None)
+        assert position["stop"] is None and position["tax"]["tax"] is None
+        assert position["versus"] == [] and position["turning"] is None
+    assert body["totals"]["value"] is None and body["totals"]["tax"]["tax"] is None
+
+    # A price from the ex-date on settles the child while Groww's count equals its lots.
+    last = close_of(ids, child, SIGNAL)
+    quoted(writer, 5, last, last, at(MONDAY, 15))
+    settled = row(get(at(MONDAY, 17)), 5)
+    # 30% of the ₹1,120 paid for the parent went with the shares.
+    assert settled["unsettled"] is None and settled["gain"] == paisa(10 * last - 336)
+
+    # A count Groww has not finished crediting is not valued.
+    sync(clean_ops, at(tuesday, 8, 50), {held: "10", child: "4"})
+    short = row(get(at(tuesday, 9)), 5)
+    assert short["value"] is None and short["unsettled"]
+
+
+def test_a_live_quote_leaves_the_long_term_dates_as_they_are(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    built(clean_ops)
+    before = get(at(MONDAY, 10))["positions"][0]
+    assert before["turning"] == [{"on": "2025-11-02", "days": 153, "quantity": "6"}]
+    last = close_of(ids, held, SIGNAL)
+    for price in (last * 2, last / 2):
+        quoted(writer, HELD, price.quantize(Decimal("0.01")), last, at(MONDAY, 10, 1))
+        after = get(at(MONDAY, 10, 2))["positions"][0]
+        assert after["price"]["basis"] == "live"
+        for fixed in ("turning", "call", "entry"):
+            assert after[fixed] == before[fixed]
+        assert (after["stop"]["line"], after["stop"]["met"]) == (
+            before["stop"]["line"],
+            before["stop"]["met"],
+        )
+
+
+def test_a_trade_committed_during_the_read_changes_none_of_it(
+    clean_ops: Engine, held: int, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built(clean_ops)
+    expected = get(at(MONDAY, 10))
+
+    def interrupted(*args: Any) -> SellAllTax:
+        # The lots are read; the tax is not yet.
+        bought(clean_ops, HELD, date(2023, 11, 1), "5", "10")
+        return sell_all_tax(*args)
+
+    monkeypatch.setattr(read, "sell_all_tax", interrupted)
+    assert get(at(MONDAY, 10)) == expected
+    monkeypatch.undo()
+    assert get(at(MONDAY, 10)) != expected
 
 
 def test_a_buy_on_a_day_with_no_index_close_has_no_comparison(

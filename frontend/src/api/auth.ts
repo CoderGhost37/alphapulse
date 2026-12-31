@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { api } from './client'
 import { restartLive } from './live'
 import type { components } from './schema'
@@ -65,6 +66,7 @@ function useEndSessions(path: '/api/auth/logout' | '/api/auth/logout-everywhere'
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
+      tellOtherTabs()
       queryClient.removeQueries()
     },
   })
@@ -79,12 +81,17 @@ export const useLogoutEverywhere = () => useEndSessions('/api/auth/logout-everyw
  */
 export type PortfolioAccess = 'unknown' | 'open' | 'locked' | 'unlocked'
 
+/** An unlock past its own deadline, which this browser knows without asking, so it holds offline too. */
+function expired(state: AuthState): boolean {
+  return state.unlocked_until !== null && Date.parse(state.unlocked_until) <= Date.now()
+}
+
 export function usePortfolioAccess(): PortfolioAccess {
   const { data, isError } = useAuthState()
   // With no reading the screens ask anyway: the api refuses what this browser may not see.
   if (!data) return isError ? 'open' : 'unknown'
   if (!data.portfolio_lock_set) return 'open'
-  return data.portfolio_unlocked ? 'unlocked' : 'locked'
+  return data.portfolio_unlocked && !expired(data) ? 'unlocked' : 'locked'
 }
 
 /** Whether the parts that read the portfolio should render and ask the api. */
@@ -92,42 +99,58 @@ export function showsPortfolio(access: PortfolioAccess): boolean {
   return access === 'open' || access === 'unlocked'
 }
 
-/**
- * Marks the portfolio locked on this browser, which unmounts every screen and part that shows it, and
- * then asks the api. The new read also replaces one already on its way, which may say unlocked.
- */
-function markLocked(queryClient: QueryClient) {
-  queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => ({
-    password_set: true,
-    authenticated: true,
-    ...state,
-    portfolio_lock_set: true,
-    portfolio_unlocked: false,
-    unlocked_until: null,
-  }))
-  void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+/** Locks this tab's screens and drops what was read while unlocked, so no holding stays in the cache. */
+function lockHere(queryClient: QueryClient) {
+  queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => state && { ...state, portfolio_unlocked: false, unlocked_until: null })
+  return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
 }
 
-/**
- * What to do once the api says this browser may not see the portfolio, by a live snapshot or a 423,
- * or the unlock's own end has passed. It hides first and then asks the api, so a failed read of the
- * login state cannot leave the portfolio on the page.
- */
-export function hidePortfolio(queryClient: QueryClient) {
-  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
-  if (state?.portfolio_lock_set && !state.portfolio_unlocked) return
-  markLocked(queryClient)
+const LOCKED_KEY = 'alphapulse.portfolioLockedAt'
+
+/** The browser tells every other tab of a storage write, and not this one. */
+function tellOtherTabs() {
+  try {
+    localStorage.setItem(LOCKED_KEY, String(Date.now()))
+  } catch {
+    // With browser storage blocked, another tab learns of the lock at its next read.
+  }
 }
 
-/** Hides the portfolio once its unlock has run out, whether or not the api can be reached. */
-export function hideIfExpired(queryClient: QueryClient) {
-  const state = queryClient.getQueryData<AuthState>(AUTH_STATE)
-  if (state && expired(state)) hidePortfolio(queryClient)
-}
+/** How often the deadline is looked at. A single long timer would stop while the computer sleeps. */
+const DEADLINE_CHECK_MS = 15_000
 
-/** Drops everything read while the portfolio showed, since any of it may hold the portfolio, and reads what is still on screen again. */
-export function dropPortfolioReads(queryClient: QueryClient) {
-  void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })
+/** Locks this tab when its unlock runs out, online or not, and when another tab locks or logs out. */
+export function usePortfolioLockWatch() {
+  const queryClient = useQueryClient()
+  const { data } = useAuthState()
+  const until = data?.portfolio_lock_set && data.portfolio_unlocked ? data.unlocked_until : null
+
+  useEffect(() => {
+    if (until === null) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = () => {
+      clearTimeout(timer)
+      const left = Date.parse(until) - Date.now()
+      if (left <= 0) void lockHere(queryClient)
+      else timer = setTimeout(look, Math.min(left, DEADLINE_CHECK_MS))
+    }
+    look()
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [queryClient, until])
+
+  useEffect(() => {
+    const heard = (event: StorageEvent) => {
+      if (event.key !== LOCKED_KEY) return
+      void lockHere(queryClient)
+      void queryClient.invalidateQueries({ queryKey: AUTH_STATE })
+    }
+    window.addEventListener('storage', heard)
+    return () => window.removeEventListener('storage', heard)
+  }, [queryClient])
 }
 
 export function useUnlockPortfolio() {
@@ -155,8 +178,8 @@ export function useLockPortfolio() {
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
-      restartLive()
-      markLocked(queryClient)
+      tellOtherTabs()
+      return lockHere(queryClient)
     },
   })
 }

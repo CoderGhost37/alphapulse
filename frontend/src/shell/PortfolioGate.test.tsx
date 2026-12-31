@@ -5,7 +5,8 @@ import type { AuthState } from '../api/auth'
 import { fundPicks } from '../test/picks'
 import { renderApp } from '../test/renderApp'
 
-const UNTIL = '2026-11-24T21:30:00+05:30'
+// Far ahead: an unlock past its deadline locks the screen.
+const UNTIL = '2099-11-24T21:30:00+05:30'
 const NO_LOCK: AuthState = {
   password_set: true,
   authenticated: true,
@@ -220,7 +221,7 @@ describe('an unlocked portfolio', () => {
     const api = stubApi(UNLOCKED)
     renderApp('/settings')
     const card = within(await screen.findByRole('region', { name: 'Portfolio lock' }))
-    expect(await card.findByText(/Unlocked on this browser until 24 Nov 2026, 21:30 IST\./)).toBeInTheDocument()
+    expect(await card.findByText(/Unlocked on this browser until 24 Nov 2099, 21:30 IST\./)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tax profile' })).toBeInTheDocument()
 
     await user.click(card.getByRole('button', { name: 'Lock portfolio' }))
@@ -229,8 +230,16 @@ describe('an unlocked portfolio', () => {
     expect(api.asked).toContain('POST /api/auth/portfolio/lock')
     expect(screen.queryByRole('region', { name: 'Tax profile' })).not.toBeInTheDocument()
     expect(mainNav().getByRole('link', { name: 'Today, locked' })).toBeInTheDocument()
+    // Which is what tells the other tabs.
+    expect(localStorage.getItem('alphapulse.portfolioLockedAt')).not.toBeNull()
   })
 
+  it('counts as locked once its deadline has passed, whatever the api last said', async () => {
+    const api = stubApi({ ...UNLOCKED, unlocked_until: '2026-11-24T21:30:00+05:30' })
+    renderApp('/alerts')
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+    expect(api.asked).toEqual([])
+  })
 })
 
 describe('a portfolio locked from another tab', () => {

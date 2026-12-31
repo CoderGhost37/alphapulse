@@ -16954,6 +16954,18 @@
             ],
             "title": "Gain"
           },
+          "gain_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no gain though the cost and the value are known: the price is from before he had every share.",
+            "title": "Gain Missing"
+          },
           "gain_pct": {
             "anyOf": [
               {
@@ -16987,6 +16999,18 @@
             "description": "Groww's count at its latest sync.",
             "title": "Quantity",
             "type": "string"
+          },
+          "quote_left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a trade newer than the stored close is not the price: too old, or on another basis than the close.",
+            "title": "Quote Left Out"
           },
           "reconciliation": {
             "$ref": "#/components/schemas/Reconciliation"
@@ -17092,10 +17116,12 @@
           "entry",
           "entry_missing",
           "price",
+          "quote_left_out",
           "value",
           "unsettled",
           "gain",
           "gain_pct",
+          "gain_missing",
           "day_change",
           "day_change_pct",
           "versus",
@@ -37080,7 +37106,7 @@
     },
     "/api/positions": {
       "get": {
-        "description": "Every Groww holding: what it cost from its lots, its price now, its gain and the day's\nchange, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line\nand call for it, when its short-term shares turn long-term, and the tax of selling it today.\nLive quotes annotate and never change a call.",
+        "description": "Every Groww holding: what it cost from its lots, its price now, its gain and the day's\nchange, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line\nand call for it, when its short-term shares turn long-term, and the tax of selling it today.\nLive quotes annotate and never change a call. Worked from one snapshot of the database, so an\nimport or a sync committed meanwhile cannot mix the lots shown with the lots taxed.",
         "operationId": "get_positions_api_positions_get",
         "responses": {
           "200": {

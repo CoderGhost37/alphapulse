@@ -2,7 +2,7 @@ import { Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
-import { AUTH_STATE, dropPortfolioReads, hideIfExpired, hidePortfolio, loginPath, showsPortfolio, useAuthState, usePortfolioAccess } from '../api/auth'
+import { AUTH_STATE, loginPath, useAuthState, usePortfolioLockWatch } from '../api/auth'
 import { setPortfolioLockedHandler, setUnauthorizedHandler } from '../api/client'
 import { setBookHiddenHandler } from '../api/live'
 import { Button } from '../components/Button'
@@ -30,6 +30,7 @@ export function AppShell() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const here = useRef(pathname + search)
+  usePortfolioLockWatch()
 
   useEffect(() => {
     here.current = pathname + search

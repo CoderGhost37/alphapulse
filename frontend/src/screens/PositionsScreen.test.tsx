@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CLOSED_REFRESH_MS, LIVE_REFRESH_MS, POSITIONS, refreshAfter, type Position, type Positions, type PositionTotals } from '../api/positions'
 import { renderApp } from '../test/renderApp'
@@ -23,10 +23,12 @@ function position(overrides: Partial<Position> = {}): Position {
     },
     entry_missing: null,
     price: { basis: 'live', price: '150.25', traded_at: '2025-06-02T10:01:00+05:30', day: '2025-06-02' },
+    quote_left_out: null,
     value: '1502.50',
     unsettled: null,
     gain: '382.50',
     gain_pct: '34.15',
+    gain_missing: null,
     day_change: '12.50',
     day_change_pct: '0.84',
     versus: [
@@ -163,6 +165,17 @@ describe('Positions', () => {
     expect(screen.getByText('Of 2 Jun 2025. 1 of 2 holdings left out: not known.')).toBeInTheDocument()
   })
 
+  it('says why a newer trade is not the price and why there is no gain', async () => {
+    const left = 'The feed’s last trade is too old.'
+    const waits = 'It waits for a price from the day its newest shares came.'
+    stubApi(read({ positions: [position({ quote_left_out: left, gain: null, gain_pct: null, gain_missing: waits })] }))
+    renderApp('/portfolio/positions')
+
+    const row = within(await screen.findByRole('row', { name: /STOCK3/ }))
+    expect(row.getByText(left)).toBeInTheDocument()
+    expect(row.getByText(waits)).toBeInTheDocument()
+  })
+
   it('says the market is closed on a holiday and when it opens next', async () => {
     stubApi(read({ market: { open: false, trading_day: false, next_opens_at: '2025-06-09T09:15:00+05:30', feed: 'idle', redis_unreachable: false } }))
     renderApp('/portfolio/positions')
@@ -234,6 +247,56 @@ describe('Positions that are not the whole book', () => {
     renderApp('/portfolio/positions')
     expect(await screen.findByText('Groww’s latest sync left a holding unsaved, so it is not your whole book.')).toBeInTheDocument()
     expect(screen.getByText('2 of 2 holdings have no stop line.')).toBeInTheDocument()
+  })
+})
+
+describe('Positions once the unlock ends', () => {
+  const unlocked = (until: number) => ({ password_set: true, authenticated: true, portfolio_lock_set: true, portfolio_unlocked: true, unlocked_until: new Date(until).toISOString() })
+
+  function stubUnlocked(until: number) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/positions') return json(read())
+        if (path === '/api/auth/state') return json(unlocked(until))
+        return json({ detail: 'Not found' }, 404)
+      }),
+    )
+  }
+
+  it('hides and forgets every holding at the deadline while the browser is offline', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    stubUnlocked(Date.now() + 60_000)
+    const { queryClient } = renderApp('/portfolio/positions')
+    await screen.findByRole('table', { name: 'Each holding' })
+
+    onlineManager.setOnline(false)
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(50_000))
+      expect(screen.getByText('STOCK3')).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(11_000))
+      expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+      expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
+      expect(queryClient.getQueryData(POSITIONS)).toBeUndefined()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('hides every holding as soon as another tab locks the portfolio, even offline', async () => {
+    stubUnlocked(Date.now() + 3_600_000)
+    const { queryClient } = renderApp('/portfolio/positions')
+    await screen.findByRole('table', { name: 'Each holding' })
+
+    onlineManager.setOnline(false)
+    try {
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'alphapulse.portfolioLockedAt', newValue: '1' })))
+      expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+      expect(queryClient.getQueryData(POSITIONS)).toBeUndefined()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 })
 

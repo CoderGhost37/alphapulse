@@ -1733,7 +1733,8 @@ export interface paths {
          * @description Every Groww holding: what it cost from its lots, its price now, its gain and the day's
          *     change, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line
          *     and call for it, when its short-term shares turn long-term, and the tax of selling it today.
-         *     Live quotes annotate and never change a call.
+         *     Live quotes annotate and never change a call. Worked from one snapshot of the database, so an
+         *     import or a sync committed meanwhile cannot mix the lots shown with the lots taxed.
          */
         get: operations["get_positions_api_positions_get"];
         put?: never;
@@ -9915,6 +9916,11 @@ export interface components {
             entry_missing: string | null;
             /** Gain */
             gain: string | null;
+            /**
+             * Gain Missing
+             * @description Why there is no gain though the cost and the value are known: the price is from before he had every share.
+             */
+            gain_missing: string | null;
             /** Gain Pct */
             gain_pct: string | null;
             /** Isin */
@@ -9927,6 +9933,11 @@ export interface components {
              * @description Groww's count at its latest sync.
              */
             quantity: string;
+            /**
+             * Quote Left Out
+             * @description Why a trade newer than the stored close is not the price: too old, or on another basis than the close.
+             */
+            quote_left_out: string | null;
             reconciliation: components["schemas"]["Reconciliation"];
             stop: components["schemas"]["PositionStopOut"] | null;
             /** Stop Missing */

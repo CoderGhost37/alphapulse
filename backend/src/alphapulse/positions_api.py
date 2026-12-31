@@ -133,6 +133,10 @@ class PositionOut(BaseModel):
     entry: PositionEntryOut | None
     entry_missing: str | None = Field(description="Why what it cost is not known.")
     price: PositionPriceOut | None
+    quote_left_out: str | None = Field(
+        description="Why a trade newer than the stored close is not the price: too old, or on "
+        "another basis than the close."
+    )
     value: Exact | None
     unsettled: str | None = Field(
         description="Why there is no value though there is a price: a split or bonus may have "
@@ -140,6 +144,10 @@ class PositionOut(BaseModel):
     )
     gain: Exact | None
     gain_pct: Exact | None
+    gain_missing: str | None = Field(
+        description="Why there is no gain though the cost and the value are known: the price is "
+        "from before he had every share."
+    )
     day_change: Exact | None = Field(
         description="The change of the price's own session. Null once today's session has "
         "opened and the price is older."
@@ -248,10 +256,12 @@ def _position(p: Position) -> PositionOut:
         price=None
         if p.shown is None
         else PositionPriceOut.model_validate(p.shown, from_attributes=True),
+        quote_left_out=p.quote_left_out,
         value=_maybe(p.value),
         unsettled=p.unsettled,
         gain=_maybe(p.gain),
         gain_pct=p.gain_pct,
+        gain_missing=p.gain_missing,
         day_change=_maybe(p.day_change),
         day_change_pct=p.day_change_pct,
         versus=_versus(p.versus),
@@ -307,8 +317,10 @@ def get_positions(request: Request, db: Db, now: Now) -> PositionsOut:
     """Every Groww holding: what it cost from its lots, its price now, its gain and the day's
     change, its return against the Nifty 50 and the Nifty 500 since its buys, Today's stop line
     and call for it, when its short-term shares turn long-term, and the tax of selling it today.
-    Live quotes annotate and never change a call.
+    Live quotes annotate and never change a call. Worked from one snapshot of the database, so an
+    import or a sync committed meanwhile cannot mix the lots shown with the lots taxed.
     """
+    db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     quotes, feed, unreachable = _live(request)
     found = track(db, now, quotes, feed)
     market = found.market
