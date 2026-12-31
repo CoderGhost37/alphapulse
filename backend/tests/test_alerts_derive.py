@@ -117,7 +117,7 @@ def test_a_move_of_eight_percent_either_way_from_the_previous_close_is_big(
 def test_a_small_old_unbased_or_split_move_is_not_big() -> None:
     held = [Holding(f"INE{n}", f"S{n}", "x") for n in range(1, 6)]
     quotes = {
-        "INE1": quote("107.99"),
+        "INE1": quote("107.995"),
         "INE2": quote("50", on=SESSION),
         "INE3": quote("50", previous=None),
         "INE4": quote("50"),

@@ -13,7 +13,7 @@ suggestion and channel, so a retry never sends one that arrived.
 import hashlib
 import logging
 from collections.abc import Callable, Sequence
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any, assert_never
 
 import httpx2
@@ -53,6 +53,7 @@ WHERE = "Open Alerts in AlphaPulse for the detail."
 # How long after it was due an alert is still sent to Grok Bot.
 GROK_WINDOW = timedelta(hours=24)
 GROK_BATCH = 10
+NEVER = datetime.min.replace(tzinfo=UTC)
 # Half an hour after the close, when no order of the day can go in any more.
 DIGEST_AT = time(16, 0)
 SCHEMA = "alphapulse.alerts/1"
@@ -333,7 +334,8 @@ def _grok_pending(
     session: Session, now: datetime, prefs: Prefs
 ) -> tuple[list[tuple[Suggestion, Alert]], list[tuple[Suggestion, Alert]]]:
     """The alerts Grok Bot has not taken that he left on for it: urgent ones, and the rest
-    once their digest is due, each for `GROK_WINDOW` from then.
+    once their digest is due, each for `GROK_WINDOW` from then. Urgent ones never tried go
+    first, then the longest untried, so ones that keep failing cannot hold back a new one.
     """
     urgent: list[tuple[Suggestion, Alert]] = []
     digest: list[tuple[Suggestion, Alert]] = []
@@ -346,6 +348,16 @@ def _grok_pending(
         due = suggestion.created_at if soon else _digest_due(suggestion.created_at)
         if due <= now < due + GROK_WINDOW:
             (urgent if soon else digest).append((suggestion, alert))
+    tried = {
+        suggestion_id: attempted_at
+        for suggestion_id, attempted_at in session.execute(
+            select(Notification.suggestion_id, Notification.attempted_at).where(
+                Notification.channel == NotificationChannel.GROK_BOT,
+                Notification.suggestion_id.in_([s.id for s, _ in urgent]),
+            )
+        )
+    }
+    urgent.sort(key=lambda item: tried.get(item[0].id, NEVER))
     return urgent[:GROK_BATCH], digest
 
 

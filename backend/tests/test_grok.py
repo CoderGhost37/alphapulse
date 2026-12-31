@@ -5,10 +5,13 @@ import hmac
 import json
 import logging
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 
 import httpx2
 import pytest
+from pydantic import ValidationError
 
 from alphapulse.grok import BACKOFF_SECONDS, GrokError, Webhook, open_grok, read_webhook
 from alphapulse.settings import Settings
@@ -97,6 +100,46 @@ def test_no_log_line_of_a_send_holds_the_key_in_the_url_or_the_secret(
     # The request line of a URL never read as the webhook shows the logger was listening.
     assert any("other.example" in line for line in lines)
     assert not any("routine-key" in line or SECRET in line for line in lines)
+
+
+class Redirecting(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(302)
+        self.send_header("Location", f"/login?next={self.path}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def test_a_redirect_that_quotes_the_url_puts_no_key_in_a_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    with HTTPServer(("127.0.0.1", 0), Redirecting) as server:
+        Thread(target=server.handle_request, daemon=True).start()
+        # `read_webhook` hides the host from httpx2's own line; here only httpcore2 is tested.
+        hook = Webhook(f"http://127.0.0.1:{server.server_port}/routine-key", SECRET.encode())
+        with (
+            pytest.raises(GrokError, match="HTTP 302"),
+            open_grok(hook, lambda: NOW) as bot,
+        ):
+            bot.send({"alerts": []}, "digest-1")
+    core = [r.getMessage() for r in caplog.records if r.name.startswith("httpcore2")]
+    assert not any("routine-key" in line for line in core)
+
+
+def test_a_settings_error_or_repr_never_quotes_the_webhook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GROK_WEBHOOK_URL", URL)
+    assert URL not in repr(Settings())
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(ValidationError, match="database_url") as raised:
+        Settings()
+    assert "routine-key" not in str(raised.value)
 
 
 def secret_file(tmp_path: Path, text: str = SECRET) -> Path:

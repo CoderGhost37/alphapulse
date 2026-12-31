@@ -1,14 +1,15 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Every runtime setting, read from environment variables of the same name."""
 
-    model_config = SettingsConfigDict(frozen=True)
+    # An error names the setting at fault and never quotes the values, which may be private.
+    model_config = SettingsConfigDict(frozen=True, hide_input_in_errors=True)
 
     database_url: str
     # Compose mounts the database password as a file so it never sits in an env var.
@@ -51,7 +52,7 @@ class Settings(BaseSettings):
     # Kushagra's Grok Bot routine: the HTTPS webhook alerts are POSTed to, and a file holding
     # the shared secret each POST is signed with. Only the worker mounts the file. With either
     # unset, the Grok Bot channel is off.
-    grok_webhook_url: str | None = None
+    grok_webhook_url: str | None = Field(default=None, repr=False)
     grok_webhook_secret_file: Path | None = None
     # Where Kushagra opens the app, such as https://alphapulse.example.ts.net, for the deep link
     # in a Grok Bot alert. Unset, the alert carries the screen's path only.

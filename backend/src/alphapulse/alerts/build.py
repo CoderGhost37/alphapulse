@@ -13,19 +13,20 @@ them. The key (`detail.key`) is one per type, IST day and stock, so building aga
 
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
+from typing import get_args
 
 from redis import Redis
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alphapulse.alerts import derive
-from alphapulse.alerts.detail import ALERT, Alert, DayAlert, day_key, events, key
+from alphapulse.alerts.detail import ALERT, Alert, BigMove, DayAlert, day_key, events, key
 from alphapulse.alerts.words import action, headline
 from alphapulse.clock import IST
 from alphapulse.daily import store as days
 from alphapulse.holdings.broker import broker_book
 from alphapulse.jobs.job import JobContext
-from alphapulse.live import LiveReader, Quote, Symbol
+from alphapulse.live import CircuitSide, LiveReader, Quote, Symbol
 from alphapulse.models import Instrument, Suggestion
 from alphapulse.models.enums import SuggestionKind, SuggestionState
 from alphapulse.picks.plan_store import split_days
@@ -95,8 +96,18 @@ def from_day(session: Session, now: datetime) -> int:
     return _write(session, [a for a in found if not _told(session, a)], now)
 
 
+def _hit_circuit(session: Session, move: BigMove) -> bool:
+    """Whether he was already told the stock hit a circuit limit that day."""
+    return any(
+        _exists(session, key(move.model_copy(update={"circuit": side})))
+        for side in get_args(CircuitSide)
+    )
+
+
 def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote]) -> int:
-    """The big moves among his holdings at Groww's latest sync, in the caller's transaction."""
+    """The big moves among his holdings at Groww's latest sync, in the caller's transaction.
+    A stock that comes off a circuit limit it was already alerted for is no news.
+    """
     broker = broker_book(session)
     if broker is None:
         return 0
@@ -107,7 +118,10 @@ def from_quotes(session: Session, now: datetime, quotes: Mapping[Symbol, Quote])
     held = [derive.Holding(r.isin, r.symbol or r.name, r.name) for r in rows]
     by_isin = {s.code: q for s, q in quotes.items() if s.kind == "isin"}
     moved = frozenset(r.isin for r in rows if r.id in actions)
-    return _write(session, derive.big_moves(held, by_isin, today, moved), now)
+    moves = derive.big_moves(held, by_isin, today, moved)
+    return _write(
+        session, [m for m in moves if m.circuit is not None or not _hit_circuit(session, m)], now
+    )
 
 
 def live_alerts(context: JobContext) -> int:

@@ -40,7 +40,7 @@ from alphapulse.models.enums import (
 )
 from alphapulse.settings import Settings
 from alphapulse.suggestions.build import build
-from alphapulse.suggestions.channels import deliver, deliver_grok
+from alphapulse.suggestions.channels import GROK_BATCH, deliver, deliver_grok
 
 D = Decimal
 TODAY = date(2026, 12, 31)
@@ -314,6 +314,27 @@ def test_an_alert_the_routine_refuses_does_not_hold_back_the_rest(
     assert to_grok(session, grok_on, down, at(9, 10)) == 1
 
 
+def test_alerts_that_keep_being_refused_do_not_hold_back_a_new_one(
+    session: Session, grok_on: Settings
+) -> None:
+    calls = [
+        Sell(instrument(session, n), D(10), facts(30, -1), MarketOrder(10, D(1)), None)
+        for n in range(1, GROK_BATCH + 1)
+    ]
+    store_day(session, TODAY, *calls)
+    build(session, at(9, 5), JOBS)
+    refusing = FakeRoutine()
+    refusing.answer = httpx2.Response(422)
+    assert to_grok(session, grok_on, refusing, at(9, 5)) == GROK_BATCH
+
+    new = instrument(session, 99)
+    held(session, new)
+    assert alerts.from_quotes(session, at(11, 1), {Symbol("isin", new.isin): quote("90")}) == 1
+    routine = FakeRoutine()
+    to_grok(session, grok_on, routine, at(11, 1))
+    assert routine.payloads[0]["alerts"][0]["symbol"] == "S99"
+
+
 def test_two_jobs_sending_at_once_send_an_alert_once(clean_ops: Engine, grok_on: Settings) -> None:
     with Session(clean_ops) as session:
         stock = instrument(session, 1)
@@ -394,6 +415,15 @@ def test_a_holding_far_from_the_previous_close_raises_one_alert_a_day(session: S
     (row,) = alert_rows(session)
     assert row.headline == "S1 is down sharply today"
     assert row.detail is not None and row.detail["change_pct"] == "-8.50"
+
+
+def test_a_stock_that_comes_off_its_circuit_is_not_told_again(session: Session) -> None:
+    one = instrument(session, 1)
+    held(session, one)
+    symbol = Symbol("isin", one.isin)
+    stuck = quote("110").model_copy(update={"circuit": "upper"})
+    assert alerts.from_quotes(session, at(11, 1), {symbol: stuck}) == 1
+    assert alerts.from_quotes(session, at(11, 2), {symbol: quote("109")}) == 0
 
 
 def test_a_holding_ex_a_split_today_raises_no_big_move(session: Session, tmp_path: Path) -> None:

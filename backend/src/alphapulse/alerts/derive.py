@@ -159,7 +159,7 @@ def big_moves(
         base, at = quote.previous_close, quote.traded_at
         if base is None or base <= 0 or at is None or at.astimezone(IST).date() != day:
             continue
-        change = ((quote.price / base - 1) * HUNDRED).quantize(PAISA, ROUND_HALF_EVEN)
+        change = (quote.price / base - 1) * HUNDRED
         if abs(change) < BIG_MOVE_PCT and quote.circuit is None:
             continue
         found.append(
@@ -170,7 +170,7 @@ def big_moves(
                 day=day,
                 price=quote.price,
                 previous_close=base,
-                change_pct=change,
+                change_pct=change.quantize(PAISA, ROUND_HALF_EVEN),
                 threshold_pct=BIG_MOVE_PCT,
                 circuit=quote.circuit,
             )

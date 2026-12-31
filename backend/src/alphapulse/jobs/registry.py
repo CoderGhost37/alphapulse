@@ -303,8 +303,9 @@ JOBS: Mapping[str, Job] = {
             "broker, and writes an alert for one 8% or more from the previous close or at a "
             "circuit limit, once a stock and day, unless a split, bonus or demerger is ex that "
             "day. Then sends Telegram's copies and Grok Bot's urgent alerts.",
-            # Every minute of the session, so a big move is sent within about a minute.
-            schedule="* 9-15 * * mon-fri",
+            # Every minute of the session, so a big move is sent within about a minute. Weekends
+            # too, for a special session: the calendar says which days trade.
+            schedule="* 9-15 * * *",
             run=live_alerts,
             trading_days_only=True,
         ),

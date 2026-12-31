@@ -49,6 +49,8 @@ class _HideWebhook(logging.Filter):
 
 _HIDE = _HideWebhook()
 logging.getLogger("httpx2").addFilter(_HIDE)
+# At DEBUG httpcore2 writes every answer's headers, and a redirect's Location can quote the URL.
+logging.getLogger("httpcore2").setLevel(logging.INFO)
 
 
 class GrokError(Exception):
