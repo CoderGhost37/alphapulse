@@ -232,11 +232,13 @@ describe('Positions that are not the whole book', () => {
     const { queryClient } = renderApp('/portfolio/positions')
     await screen.findByRole('table', { name: 'Each holding' })
 
-    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'locked' }, 423)))
+    const refused = (status: number) =>
+      vi.fn(async (request: Request) => (new URL(request.url).pathname === '/api/positions' ? json({ detail: 'refused' }, status) : json({ detail: 'Not found' }, 404)))
+    vi.stubGlobal('fetch', refused(423))
     await queryClient.refetchQueries({ queryKey: POSITIONS })
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Each holding' })).not.toBeInTheDocument())
 
-    vi.stubGlobal('fetch', vi.fn(async () => json({ detail: 'down' }, 500)))
+    vi.stubGlobal('fetch', refused(500))
     void queryClient.refetchQueries({ queryKey: POSITIONS })
     expect(await screen.findByText('Your positions could not be loaded.')).toBeInTheDocument()
     expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
@@ -268,7 +270,7 @@ describe('Positions once the unlock ends', () => {
   it('hides and forgets every holding at the deadline while the browser is offline', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     stubUnlocked(Date.now() + 60_000)
-    const { queryClient } = renderApp('/portfolio/positions')
+    const { queryClient } = renderApp('/portfolio/positions', { readAuth: true })
     await screen.findByRole('table', { name: 'Each holding' })
 
     onlineManager.setOnline(false)
@@ -284,9 +286,58 @@ describe('Positions once the unlock ends', () => {
     }
   })
 
+  it('shows and asks for no holding while the lock could not be read, and opens once it is', async () => {
+    let authAnswers = false
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        asked.push(path)
+        if (path === '/api/positions') return json(read())
+        if (path === '/api/auth/state') return authAnswers ? json(unlocked(Date.now() + 60_000)) : json({ detail: 'down' }, 500)
+        return json({ detail: 'Not found' }, 404)
+      }),
+    )
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    const { queryClient } = renderApp('/portfolio/positions', { readAuth: true })
+    expect(await screen.findByText('Whether the portfolio is locked could not be read, so it is not shown.')).toBeInTheDocument()
+    expect(asked).not.toContain('/api/positions')
+    expect(queryClient.getQueryData(POSITIONS)).toBeUndefined()
+
+    authAnswers = true
+    act(() => screen.getByRole('button', { name: 'Try again' }).click())
+    expect(await screen.findByText('STOCK3')).toBeInTheDocument()
+
+    // The reading that opened it brought its deadline, which holds offline.
+    onlineManager.setOnline(false)
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(61_000))
+      expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+      expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
+      expect(queryClient.getQueryData(POSITIONS)).toBeUndefined()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('treats an unlock with no deadline as locked', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/positions') return json(read())
+        if (path === '/api/auth/state') return json({ ...unlocked(Date.now()), unlocked_until: null })
+        return json({ detail: 'Not found' }, 404)
+      }),
+    )
+    renderApp('/portfolio/positions', { readAuth: true })
+    expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
+  })
+
   it('hides every holding as soon as another tab locks the portfolio, even offline', async () => {
     stubUnlocked(Date.now() + 3_600_000)
-    const { queryClient } = renderApp('/portfolio/positions')
+    const { queryClient } = renderApp('/portfolio/positions', { readAuth: true })
     await screen.findByRole('table', { name: 'Each holding' })
 
     onlineManager.setOnline(false)

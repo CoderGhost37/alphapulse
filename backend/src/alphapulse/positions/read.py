@@ -6,18 +6,21 @@ the lots he has today are exactly Groww's count and add up: otherwise the entry,
 comparison with the index and the tax are withheld with why. While a split or bonus waits to be
 confirmed, or one went ex after the price's day or too near the sync for Groww to have counted it
 (`picks.plan_store.basis_day`), the count and the price may be on different bases, so the value is
-withheld too. Shares allotted in a demerger wait for a price from their ex-date on, and,
-for the sessions Groww may take to credit them, for its count to equal the lots. Nothing guesses a
-cost.
+withheld too. The same holds, with no action on file, while the stored closes differ from those a
+Today day of the last 30 sessions used, because the history was then adjusted for one. By 30
+sessions Groww has credited any new shares, so its count is on the new basis or never changed.
+Shares allotted in a demerger wait for a price from their ex-date on, and, for the sessions Groww
+may take to credit them, for its count to equal the lots. Nothing guesses a cost.
 
 Price. During a session, a quote the feed wrote for a trade of today is the price, `live` while
 the feed is live and the session open. A quote newer than the stored close outside that, as
 after the close before the day's bars arrive or while the feed is down, is the `last_trade`.
-Otherwise the price is the latest stored close. A quote counts only when its trade is of today's
-session or the one before, because the quotes in Redis never expire, and only when its own previous
-close is within 0.5% of the stored close, as on Holdings: otherwise the two may count different
-shares, as after a split, and the stored close stays with why. A gain, a day's change and a tax
-need a price from when he had every share. The day's change is from the quote's own
+Otherwise the price is the latest stored close. A quote counts only when it traded, by now, in
+the hours of today's session or the one before, because the quotes in Redis never expire, and only
+when its own previous close is within 0.5% of the stored close, as on Holdings. Without that match
+the two may count different shares, as after a split: the stored close stays, with why, while
+Groww's count equals the lots, and the value is withheld while it does not. A gain, a day's change
+and a tax need a price from when he had every share. The day's change is from the quote's own
 previous close, or from the close of the trading day before the latest one. Once today's session
 has opened an older price has no day's change, and the total adds up one session's changes only.
 
@@ -42,7 +45,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import Date, and_, cast, column, func, literal, select
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import IST
@@ -57,7 +60,14 @@ from alphapulse.live import FeedStatus, Live, Quote, Symbol
 from alphapulse.lots.engine import NOT_BLOCKING, Lot
 from alphapulse.market_calendar import Calendar, MarketSession
 from alphapulse.market_calendar_store import load_calendar
-from alphapulse.models import Account, CorporateAction, IndexBar, Instrument, PriceBar
+from alphapulse.models import (
+    Account,
+    CorporateAction,
+    DailyDay,
+    IndexBar,
+    Instrument,
+    PriceBar,
+)
 from alphapulse.models.enums import AssetClass, CorporateActionType, TaxTerm, Timeframe
 from alphapulse.overview.twin import Close, NoTwin, index_twin
 from alphapulse.picks.plan_store import basis_day, split_days, unsaved
@@ -71,6 +81,10 @@ ZERO = Decimal(0)
 # NSE's previous close further than this from the stored one, in percent, means a split, bonus or
 # special dividend moved it. The same number as Holdings' live prices use in the frontend.
 SAME_BASIS_PCT = Decimal("0.5")
+# Trades of the post-close session are stamped up to 16:00, half an hour after the close.
+POST_CLOSE = timedelta(minutes=35)
+# NSE stamps a trade and this server reads the time, so a trade of this second may look early.
+CLOCK_SKEW = timedelta(seconds=5)
 # The indices each holding is set against: (index code, the name shown).
 INDICES = ((NIFTY_50.code, NIFTY_50.name), (today_store.NIFTY500, "Nifty 500"))
 
@@ -191,6 +205,9 @@ class Position:
     quote_left_out: str | None
     # Why the count and the price are on different bases, so no value is worked.
     unsettled: str | None
+    # Why the price shown is from before he had every share, worked from the lots on file even when
+    # they do not add up to Groww's count.
+    newest_waits: str | None
     versus: tuple[Versus | NoVersus, ...]
     stop: Stop | None
     stop_missing: str | None
@@ -210,9 +227,9 @@ class Position:
     @property
     def gain_missing(self) -> str | None:
         """Why there is no gain though the cost and the value are known."""
-        if self.entry is None or self.value is None or self.shown is None:
+        if self.entry is None or self.value is None:
             return None
-        return _before_shares(self.entry, self.shown)
+        return self.newest_waits
 
     @property
     def gain(self) -> Decimal | None:
@@ -230,7 +247,7 @@ class Position:
         shown = self.shown
         if shown is None or shown.previous is None or self.unsettled is not None:
             return None
-        if self.gain_missing is not None:
+        if self.newest_waits is not None:
             return None
         return money(self.quantity * (shown.price - shown.previous))
 
@@ -307,37 +324,67 @@ def same_basis(one: Decimal, other: Decimal) -> bool:
     return abs(one - other) * HUNDRED <= SAME_BASIS_PCT * other
 
 
+@dataclass(frozen=True)
+class Refused:
+    """Why a trade newer than the stored close is not a price to value the holding at."""
+
+    reason: str
+    # Its own previous close does not vouch for the stored close, so the stored close may be from
+    # before a split. A trade refused for its time says nothing of the stored close.
+    doubts_close: bool
+
+
 def quote_refused(
-    close: Price | None, quote: Quote | None, today: date, calendar: Calendar
-) -> str | None:
-    """Why a trade newer than the stored close is not a price to value the holding at. None when
-    it is one, or when there is no newer trade.
-    """
+    close: Price | None, quote: Quote | None, now: datetime, calendar: Calendar
+) -> Refused | None:
+    """None when the trade is a price, or when there is none newer than the stored close."""
     if quote is None or quote.traded_at is None:
         return None
-    day = quote.traded_at.astimezone(IST).date()
+    day, today = quote.traded_at.astimezone(IST).date(), now.astimezone(IST).date()
     if close is not None and day <= close.day:
         return None
-    if not calendar.previous_trading_day(today) <= day <= today:
-        return f"The feed's last trade is of {day_text(day)}, too old to be its price."
+    if quote.traded_at > now + CLOCK_SKEW:
+        return Refused("The feed's last trade is stamped later than now, so it is left out.", False)
+    if day < calendar.previous_trading_day(today):
+        reason = f"The feed's last trade is of {day_text(day)}, too old to be its price."
+        return Refused(reason, False)
+    hours = calendar.session(day)
+    if hours is None or not hours.opens_at <= quote.traded_at <= hours.closes_at + POST_CLOSE:
+        reason = (
+            f"The feed's last trade is stamped {day_text(day)} outside the market's hours, so it "
+            "is left out."
+        )
+        return Refused(reason, False)
     if close is None:
-        return "No close is stored to check the feed's price against, so it is left out."
+        reason = "No close is stored to check the feed's price against, so it is left out."
+        return Refused(reason, False)
     if quote.previous_close is None:
-        return "The feed sent no previous close to check its price against, so it is left out."
+        reason = "The feed sent no previous close to check its price against, so it is left out."
+        return Refused(reason, True)
     if not same_basis(quote.previous_close, close.value):
-        return (
+        reason = (
             "The feed's previous close is not the stored close, as after a split, bonus or "
             "special dividend, so its price is left out."
         )
+        return Refused(reason, True)
     return None
 
 
-def _before_shares(entry: Entry, shown: Shown) -> str | None:
-    if _all_there(entry.lots, shown.day):
+def _newest_waits(row: HoldingValue | None, shown: Shown | None, today: date) -> str | None:
+    """Why `shown` is from before he had every share he has today, by the lots on file."""
+    if row is None or shown is None:
+        return None
+    if _all_there(_open_lots(row, today), shown.day):
         return None
     return (
         "It waits for a price from the day its newest shares came; the latest is of "
         f"{day_text(shown.day)}."
+    )
+
+
+def _open_lots(row: HoldingValue, today: date) -> tuple[Lot, ...]:
+    return tuple(
+        lot for lot in row.book.lots if lot.remaining_quantity > 0 and lot.available_from <= today
     )
 
 
@@ -382,15 +429,12 @@ def _entry(row: HoldingValue | None, found: Check, today: date) -> Entry | str:
             f"{_units(found.held or ZERO)}, so what it cost is not known until they agree. "
             "Upload the Groww trade export on Portfolio."
         )
-    lots = tuple(
-        lot for lot in row.book.lots if lot.remaining_quantity > 0 and lot.available_from <= today
-    )
     if row.quantity != found.reported:
         return (
             f"The lots hold {_units(row.quantity)} today and Groww's latest sync shows "
             f"{_units(found.reported)}, so what it cost waits for Groww's next sync."
         )
-    lots = tuple(sorted(lots, key=lambda lot: lot.acquired_on))
+    lots = tuple(sorted(_open_lots(row, today), key=lambda lot: lot.acquired_on))
     return Entry(
         quantity=row.quantity,
         cost=row.cost,
@@ -563,6 +607,48 @@ def _closes_on(session: Session, ids: Collection[int], day: date) -> dict[int, D
     return {instrument_id: close for instrument_id, close in rows}
 
 
+def _adjusted_after(
+    session: Session, instruments: Mapping[int, Instrument], since: date, today: date
+) -> dict[int, date]:
+    """The newest session from `since` on whose stored close is no longer the one Today's calls
+    of the next day used: the price history was adjusted after it. A new day's calls use the
+    adjusted closes, so the latest stored day alone would hide it after one night.
+    """
+    by_isin = {row.isin: i for i, row in instruments.items()}
+    calls = func.jsonb_array_elements(DailyDay.body["day"]["calls"]).table_valued(
+        column("value", DailyDay.body.type), name="calls", joins_implicitly=True
+    )
+    call = calls.c.value
+    isin = call["stock"]["isin"].astext
+    rows = session.execute(
+        select(isin, DailyDay.prices_session, call["facts"]["close"].astext, PriceBar.close)
+        .select_from(DailyDay)
+        .join(calls, literal(True))
+        .join(Instrument, Instrument.isin == isin)
+        .join(
+            PriceBar,
+            and_(
+                PriceBar.instrument_id == Instrument.id,
+                PriceBar.timeframe == Timeframe.DAY,
+                PriceBar.starts_at >= datetime.combine(since, time(), IST),
+                cast(func.timezone(IST.key, PriceBar.starts_at), Date) == DailyDay.prices_session,
+            ),
+        )
+        .where(
+            DailyDay.prices_session >= since,
+            DailyDay.trade_date <= today,
+            Instrument.id.in_(instruments),
+            call["facts"]["close"].astext.is_not(None),
+        )
+    )
+    found: dict[int, date] = {}
+    for code, on, used, stored in rows:
+        i = by_isin[code]
+        if not same_basis(Decimal(used), stored):
+            found[i] = max(on, found.get(i, on))
+    return found
+
+
 def _agrees(row: HoldingValue | None, found: Check) -> bool:
     """The lots he has today are exactly Groww's count."""
     return (
@@ -575,6 +661,11 @@ def _agrees(row: HoldingValue | None, found: Check) -> bool:
 UNSETTLED = (
     "A split, bonus or demerger is waiting to be confirmed or is too recent, so its share count "
     "and its price may be on different bases. Confirm it in Alerts if it is listed there."
+)
+ADJUSTED = (
+    "Its stored prices were adjusted in the last few weeks, as for a split or bonus, and no action "
+    "on file explains it, so its share count and its price may be on different bases. Confirm the "
+    "action in Alerts once it is listed there."
 )
 
 
@@ -633,7 +724,7 @@ def track(
     }
     opened = market.session is not None and now >= market.session.opens_at
     traded = {i: quotes.get(Symbol("isin", instruments[i].isin)) for i in held}
-    refused = {i: quote_refused(closes.get(i), traded[i], today, calendar) for i in held}
+    refused = {i: quote_refused(closes.get(i), traded[i], now, calendar) for i in held}
     shown = {
         i: shown_price(
             closes.get(i),
@@ -647,15 +738,16 @@ def track(
     }
     priced = {i: price.day for i, price in shown.items() if price is not None}
     basis = {i: basis_day(calendar, priced.get(i, today), broker.as_of) for i in held}
-    since = [*basis.values(), *(p.day for p in closes.values())]
+    credited = broker.as_of
+    for _ in range(today_store.DEMERGER_CREDIT_SESSIONS):
+        credited = calendar.previous_trading_day(credited)
+    adjusted = _adjusted_after(session, instruments, credited, today)
+    since = [*basis.values(), *(p.day for p in closes.values()), *adjusted.values()]
     if day is not None:
         since.append(day.prices_session)
     splits = split_days(session, held, min(since, default=today), today, today_store.COUNT_ACTIONS)
 
     allotted = _allotted(session, held, today)
-    credited = broker.as_of
-    for _ in range(today_store.DEMERGER_CREDIT_SESSIONS):
-        credited = calendar.previous_trading_day(credited)
 
     def acted(instrument_id: int, after: date) -> bool:
         came = (a.ex_date for a in allotted.get(instrument_id, ()))
@@ -673,20 +765,20 @@ def track(
             if came.ex_date > credited and not (came.confirmed and agrees):
                 return True
         # The count may be from after a split that the stored close is from before.
-        return i in off_basis and not agrees
+        doubt = refused[i]
+        return doubt is not None and doubt.doubts_close and not agrees
 
-    off_basis = {
-        i
-        for i, quote in traded.items()
-        if refused[i] is not None
-        and quote is not None
-        and quote.previous_close is not None
-        and i in closes
-        and not same_basis(quote.previous_close, closes[i].value)
-    }
-    unsettled = {i for i in held if waits(i)}
+    unsettled = {i: UNSETTLED for i in held if waits(i)}
+    for i, on in adjusted.items():
+        # An action on file that went ex after that session explains it. Groww may still show the
+        # old count, so its count must equal the lots too.
+        if not any(ex > on for ex in splits.get(i, ())):
+            unsettled.setdefault(i, ADJUSTED)
+        elif not _agrees(rows.get(i), checks[i]):
+            unsettled.setdefault(i, UNSETTLED)
+    newest_waits = {i: _newest_waits(rows.get(i), shown[i], today) for i in held}
     entries = {
-        i: UNSETTLED if i in unsettled else _entry(rows.get(i), checks[i], today) for i in held
+        i: unsettled[i] if i in unsettled else _entry(rows.get(i), checks[i], today) for i in held
     }
     first = min(
         (b.on for e in entries.values() if isinstance(e, Entry) for b in e.buys), default=today
@@ -701,7 +793,7 @@ def track(
         if price is None or isinstance(known, str):
             continue
         stale = closes[i].stale if price.basis is Basis.CLOSE else None
-        reason = _before_shares(known, price) or stale
+        reason = newest_waits[i] or stale
         if reason is None:
             sales.append(PlannedSale(i, held[i], price.price))
         else:
@@ -713,6 +805,7 @@ def track(
     for instrument_id, quantity in held.items():
         instrument = instruments[instrument_id]
         close, price = closes.get(instrument_id), shown[instrument_id]
+        doubt = refused[instrument_id]
         got = entries[instrument_id]
         entry = got if isinstance(got, Entry) else None
         missing = got if isinstance(got, str) else None
@@ -746,8 +839,9 @@ def track(
                 entry=entry,
                 entry_missing=missing,
                 shown=price,
-                quote_left_out=refused[instrument_id],
-                unsettled=UNSETTLED if instrument_id in unsettled else None,
+                quote_left_out=None if doubt is None else doubt.reason,
+                unsettled=unsettled.get(instrument_id),
+                newest_waits=newest_waits[instrument_id],
                 versus=compared,
                 stop=stop,
                 stop_missing=stop_missing,

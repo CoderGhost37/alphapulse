@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { LockOpen } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import { showsPortfolio, usePortfolioAccess, useUnlockPortfolio } from '../api/auth'
+import { AUTH_STATE, showsPortfolio, usePortfolioAccess, useUnlockPortfolio } from '../api/auth'
+import { LoadFailed } from '../components/LoadFailed'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -11,7 +13,8 @@ import styles from './PortfolioGate.module.css'
 
 /**
  * A screen that shows the portfolio. While the portfolio is locked to this browser it shows the
- * unlock card instead, so the screen never mounts and asks the api for nothing.
+ * unlock card instead, and while the lock could not be read a way to try again, so the screen
+ * never mounts and asks the api for nothing.
  */
 export function PortfolioGate({ label, children }: { label: string; children: ReactNode }) {
   const access = usePortfolioAccess()
@@ -20,6 +23,14 @@ export function PortfolioGate({ label, children }: { label: string; children: Re
       <Page>
         <PageHeader title={label} />
         <LoadingSkeleton shapes={['form']}>Checking portfolio access.</LoadingSkeleton>
+      </Page>
+    )
+  }
+  if (access === 'unread') {
+    return (
+      <Page>
+        <PageHeader title={label} />
+        <AccessUnread />
       </Page>
     )
   }
@@ -37,7 +48,23 @@ export function PortfolioGate({ label, children }: { label: string; children: Re
   )
 }
 
-/** A part of an open screen that reads the portfolio. While the portfolio is locked it shows `fallback`, or nothing. */
+/**
+ * Stands in for the portfolio while the lock could not be read. It must not watch the login state
+ * itself: a new watcher of a failed read asks again, which would unmount this and loop. Trying
+ * again makes the access `unknown`, so the caller shows its loading state.
+ */
+export function AccessUnread() {
+  const queryClient = useQueryClient()
+  return (
+    <LoadFailed
+      message="Whether the portfolio is locked could not be read, so it is not shown."
+      onRetry={() => void queryClient.refetchQueries({ queryKey: AUTH_STATE })}
+      retrying={false}
+    />
+  )
+}
+
+/** A part of an open screen that reads the portfolio. Unless this browser may see the portfolio it shows `fallback`, or nothing. */
 export function PortfolioOnly({ children, fallback = null }: { children: ReactNode; fallback?: ReactNode }) {
   return showsPortfolio(usePortfolioAccess()) ? children : fallback
 }

@@ -65,7 +65,7 @@ afterEach(() => {
 describe('Today with calls', () => {
   it('heads the page with the day, where the data is from and when the session closes', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByText('Wed 23 Dec 2026')).toBeInTheDocument()
     expect(screen.getByText('From Groww at 08:50:00 IST and the close of Tue 22 Dec 2026.')).toBeInTheDocument()
@@ -74,7 +74,7 @@ describe('Today with calls', () => {
 
   it('sums the day up: the orders, the money per new stock, the slots taken and the stock value', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const term = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling
     expect(term('Today’s orders')).toHaveTextContent('2 sells · 2 buys')
@@ -86,7 +86,7 @@ describe('Today with calls', () => {
 
   it('shows the market regime with the Nifty 500, the breadth and India VIX', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const strip = region('Market')
     expect(strip.getByText('Green')).toBeInTheDocument()
@@ -98,7 +98,7 @@ describe('Today with calls', () => {
 
   it('says a narrow market is amber and buys go on', async () => {
     stub(today({ day: day({ market: market({ regime: 'amber', breadth: '41.0' }) }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region('Market').getByText('Buys go on, but the market is narrow: under 50% of the pool is over its 50-day average.')).toBeInTheDocument()
   })
@@ -107,7 +107,7 @@ describe('Today with calls', () => {
     const down = (symbol: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'market_down' })
     const red = market({ regime: 'red', nifty500: '21000.00', nifty500_vs_ema_pct: '-6.54' })
     stub(today({ day: day({ market: red, calls: [down('ETERNAL'), down('DIVISLAB'), hold()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const strip = region('Market')
     expect(strip.getByText('Red')).toBeInTheDocument()
@@ -120,7 +120,7 @@ describe('Today with calls', () => {
 
   it('shows no regime and the money freed on a day built before Today v2', async () => {
     stub(today({ day: day({ rule_version: 1, market: null, kept: null }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.queryByRole('region', { name: 'Market' })).not.toBeInTheDocument()
     expect(screen.getByText('Freed by sales', { selector: 'dt' }).nextElementSibling).toHaveTextContent('₹0')
@@ -129,7 +129,7 @@ describe('Today with calls', () => {
 
   it('lists only the sales to place today, each with its size, rupees and what Groww shows', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const sales = region('Sell today')
     expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 at the last close Open ₹1,235.00 Close of 22 Dec 2026', 'TMPV all 104 ≈ ₹1,28,000 at the last close Open ₹1,235.00 Close of 22 Dec 2026'])
@@ -139,7 +139,7 @@ describe('Today with calls', () => {
 
   it('opens a sale’s detail on a click, with its reasons and tax through Change, and switches on the next', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.queryByRole('region', { name: /in detail$/ })).not.toBeInTheDocument()
     const detail = await open('RELIANCE')
@@ -160,7 +160,7 @@ describe('Today with calls', () => {
 
   it('closes the detail on Escape and puts focus back on its row', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     await open('RELIANCE')
     await userEvent.keyboard('{Escape}')
@@ -173,7 +173,7 @@ describe('Today with calls', () => {
 
   it('marks a buy of a stock he does not hold as New, with its limit, size, exit line and long-term date', async () => {
     stub(today({ day: day({ calls: [buy(), hold()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const buyRow = within(row('ETERNAL'))
     expect(buyRow.getByText('New')).toBeInTheDocument()
@@ -197,7 +197,7 @@ describe('Today with calls', () => {
 
   it('says when and at what price to sell, over the list and in a sale’s detail', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const when = 'Today until 15:30 IST. The last half hour is closest to the backtest, which used the closing price.'
     expect(region('Sell today').getByText(when)).toBeInTheDocument()
@@ -212,7 +212,7 @@ describe('Today with calls', () => {
     const waiting = buy({ order: null, later: 'book_full' })
     const under = hold({ facts: { ...hold().facts, close: '1400.00', trend: 0 } })
     stub(today({ day: day({ calls: [waiting, under] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.queryByText(/The last half hour|Place the limit order/)).not.toBeInTheDocument()
     const buying = await open('ETERNAL')
@@ -223,7 +223,7 @@ describe('Today with calls', () => {
 
   it('puts What to buy above Sell today', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const buys = screen.getByRole('region', { name: 'What to buy' })
     const sales = screen.getByRole('region', { name: 'Sell today' })
@@ -233,7 +233,7 @@ describe('Today with calls', () => {
   it('ranks every buy and says why each without an order waits', async () => {
     const waiting = (symbol: string, later: 'book_full' | 'sector_cap') => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later })
     stub(today({ day: day({ kept: 12, calls: [waiting('ETERNAL', 'book_full'), waiting('DIVISLAB', 'sector_cap')] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Stop loss ₹280 (−16.8%) waits: all 12 slots are taken ₹333.00 Close of 22 Dec 2026', '2. DIVISLAB New Rank 4 · Stop loss ₹280 (−16.8%) waits: its sector already has 3 stocks ₹333.00 Close of 22 Dec 2026'])
     expect(region('What to buy').getByText('Book full: 12 of 12')).toBeInTheDocument()
@@ -243,14 +243,14 @@ describe('Today with calls', () => {
     const placed = (symbol: string, held: string) => buy({ held, stock: { isin: symbol, symbol, name: symbol, sector: null } })
     const waits = buy({ stock: { isin: 'W', symbol: 'WAITS', name: 'Waits', sector: null }, order: null, later: 'book_full' })
     stub(today({ day: day({ kept: 10, calls: [placed('A', '0'), placed('B', '10'), placed('C', '0'), waits] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region('What to buy').getByText('Slots full after 2 new stocks')).toBeInTheDocument()
   })
 
   it('splits the cash he types over the buys in rank order, without changing a call', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const cash = screen.getByLabelText('Cash to deploy today (₹)')
     expect(screen.getByText('Optional. Splits your cash over today’s buys in rank order; it changes no call.')).toBeInTheDocument()
@@ -273,7 +273,7 @@ describe('Today with calls', () => {
   it('shows the first 8 buys, then the rest on Show N more', async () => {
     const many = Array.from({ length: 10 }, (_, i) => buy({ stock: { isin: `B${i}`, symbol: `BUY${i}`, name: `Buy ${i}`, sector: null }, order: null, later: 'book_full' }))
     stub(today({ day: day({ calls: many }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(buyNames()).toHaveLength(8)
     const more = screen.getByRole('button', { name: 'Show 2 more' })
@@ -285,7 +285,7 @@ describe('Today with calls', () => {
 
   it('says fund ownership is context only', async () => {
     stub(today({ day: day({ calls: [buy({ facts: { ...buy().facts, conviction_rank: 11 } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const detail = await open('ETERNAL')
     expect(detail.getByText('Fund managers rank it 3 by how much they hold, and 11 by how much they kept buying. This is context and does not change the call.', { exact: false })).toBeInTheDocument()
@@ -293,7 +293,7 @@ describe('Today with calls', () => {
 
   it('marks the rank against the buy and hold ranks, and the trend', async () => {
     stub(today({ day: day({ calls: [buy(), hold({ facts: { ...hold().facts, rank: 40, trend: 0 } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const momentum = (await open('ETERNAL')).getByText(/^Momentum: rank 4 of the 200 most traded stocks/).closest('li')!
     expect(momentum).toHaveTextContent('In its favour:')
@@ -305,7 +305,7 @@ describe('Today with calls', () => {
 
   it('says the stock total leaves out a holding with no usable price', async () => {
     stub(today({ day: day({ calls: [...day().calls, noCall({ value: null, why: 'no_close' })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByText('Without JPL, which has no usable price.')).toBeInTheDocument()
   })
@@ -313,7 +313,7 @@ describe('Today with calls', () => {
   it('names the shares bought after a waiting gain as waiting behind it', async () => {
     const waiting = sell({ stock: { isin: 'INE021A01026', symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Materials' }, held: '40', order: null, later: 'long_term', tax: { short_gain: '0.00', long_gain: '0.00', waits: [{ quantity: '10', long_term_from: '2027-08-02' }], behind: '30', short: [] } })
     stub(today({ day: day({ calls: [waiting] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const sales = region('Sales waiting')
     expect(sales.getByText('1 waits for young gains to turn long-term')).toBeInTheDocument()
@@ -324,7 +324,7 @@ describe('Today with calls', () => {
 
   it('tops up a small holding to a slot, and counts what he holds', async () => {
     stub(today({ day: day({ calls: [buy({ held: '10', order: { shares: 26, limit: '336.35', amount: '8745.10' } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(row('ETERNAL')).getByText('Top up · 10 held')).toBeInTheDocument()
     expect(within(row('ETERNAL')).getByText('26 more to your 10')).toBeInTheDocument()
@@ -336,7 +336,7 @@ describe('Today with calls', () => {
   it('says a buy that filled in part the day before buys the rest', async () => {
     const since = { previous: '2026-12-22', done: [], partly: ['ETERNAL'], new: [] }
     stub(today({ day: day({ since, calls: [buy({ held: '10', order: { shares: 26, limit: '336.35', amount: '8745.10' } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const detail = await open('ETERNAL')
     expect(detail.getByText(/An earlier buy filled only in part; this buys the rest of the slot\.$/)).toBeInTheDocument()
@@ -344,7 +344,7 @@ describe('Today with calls', () => {
 
   it('says why a stock the board cannot rank has no call', async () => {
     stub(today({ day: day({ calls: [hold(), { verb: 'no_call', stock: { isin: 'INE0J1Y01017', symbol: 'JPL', name: 'Jaiprakash Power', sector: null }, held: '100', value: '1800.00', why: 'unranked' }] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region(/^Hold\b/).getByText('JPL: too little clean history to rank')).toBeInTheDocument()
     expect(region('Sell today').getByText('Nothing to sell today.')).toBeInTheDocument()
@@ -353,7 +353,7 @@ describe('Today with calls', () => {
 
   it('words a trim from a day built before Today v2 by what it keeps', async () => {
     stub(today({ day: day({ calls: [trim()], rule_version: 1, market: null, kept: null }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(row('HDFCBANK')).getByText('TRIM')).toBeInTheDocument()
     expect(within(row('HDFCBANK')).getByText('25 of 60')).toBeInTheDocument()
@@ -366,7 +366,7 @@ describe('Today with calls', () => {
   it('says young gains are why a sale leaves shares', async () => {
     const waiting = sell({ held: '130', order: { shares: 118, amount: '145730.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2', short: [] } })
     stub(today({ day: day({ calls: [waiting] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const detail = await open('RELIANCE')
     expect(detail.getByText(/The other 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
@@ -376,7 +376,7 @@ describe('Today with calls', () => {
   it('names both the shares that go on later days and those that wait for long-term', async () => {
     const both = sell({ held: '130', order: { shares: 49, amount: '60515.00' }, tax: { short_gain: '0.00', long_gain: '-3000.00', waits: [{ quantity: '10', long_term_from: '2027-09-02' }], behind: '2', short: [] } })
     stub(today({ day: day({ calls: [both] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const detail = await open('RELIANCE')
     expect(detail.getByText(/ 69 shares go on later days\. After them, 12 shares wait until young gains turn long-term, the first on 2 Sep 2027\./)).toBeInTheDocument()
@@ -385,7 +385,7 @@ describe('Today with calls', () => {
   it('says which shares a sale sells short-term and how many days each was from long-term', async () => {
     const young = sell({ tax: { short_gain: '1200.00', long_gain: '0.00', waits: [], behind: '0', short: [{ quantity: '30', long_term_from: '2027-06-02' }] } })
     stub(today({ day: day({ calls: [young] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(row('RELIANCE')).getByText('30 short-term')).toBeInTheDocument()
     expect((await open('RELIANCE')).getByText(/Sold short-term, at 20% on a gain: 30 shares long-term from 2 Jun 2027, in 161 days\./)).toBeInTheDocument()
@@ -394,7 +394,7 @@ describe('Today with calls', () => {
   it('states the trend’s real comparisons and a high it is at', async () => {
     const at = buy({ facts: { ...buy().facts, close: '95.00', ema50: '90.00', ema200: '100.00', trend: 0, from_high: '-0.4' } })
     stub(today({ day: day({ calls: [at] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const detail = await open('ETERNAL')
     expect(detail.getByText('Trend: ₹95 is above its 50-day average of ₹90 and under its 200-day average of ₹100; the 50-day is under the 200-day.')).toBeInTheDocument()
@@ -412,7 +412,7 @@ describe('Today with calls', () => {
 
   it('says, folded at the foot, how the calls are made and what the backtest found', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const how = screen.getByText('How this works').closest('details')!
     expect(how).not.toHaveAttribute('open')
@@ -424,7 +424,7 @@ describe('Today with calls', () => {
 
   it('says what Groww shows done or partly done', async () => {
     stub(today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), sell({ stock: { isin: 'X', symbol: 'TMPV', name: 'Tata Motors PV', sector: null }, progress: { state: 'partly', filled: 19, left: 30 } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(row('RELIANCE')).getByText('Done')).toBeInTheDocument()
     expect(within(row('TMPV')).getByText('Part done')).toBeInTheDocument()
@@ -436,7 +436,7 @@ describe('Today with calls', () => {
     const part = buy({ order: { shares: 100, limit: '336.35', amount: '33635.00' }, progress: { state: 'partly', filled: 60, left: 40 } })
     const sale = sell({ progress: { state: 'partly', filled: 19, left: 30 } })
     stub(today({ day: day({ calls: [sale, part] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const bought = within(row('ETERNAL'))
     expect(bought.getByText('40 more of 100')).toBeInTheDocument()
@@ -450,7 +450,7 @@ describe('Today with calls', () => {
   it('lists the sales that wait, with why each waits', async () => {
     const paced = sell({ stock: { isin: 'INE018A01030', symbol: 'LT', name: 'Larsen & Toubro', sector: 'Industrials' }, held: '8', order: null, later: 'paced', tax: null })
     stub(today({ day: day({ rule_version: 1, calls: [...day().calls, paced] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const sales = region('Sales waiting')
     expect(sales.getByText('1 more sale over the next sessions, in this order')).toBeInTheDocument()
@@ -463,7 +463,7 @@ describe('Today with calls', () => {
     const lone = (symbol: string, close: string, share_cost: string) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, facts: { ...buy().facts, close }, share_cost, order: null, later: 'above_slot' })
     // The slot is ₹30,687.45. PAGEIND closes under it, but one share at its limit with charges is over it.
     stub(today({ day: day({ slot: '30687.45', calls: [lone('BOSCHLTD', '35000.00', '35388.42'), lone('PAGEIND', '30500.00', '30838.61'), lone('MARUTI', '15300.00', '15469.38'), hold()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(row('BOSCHLTD')).getByText('one share costs more than a slot')).toBeInTheDocument()
     expect(within(row('PAGEIND')).getByText('one share costs more than a slot')).toBeInTheDocument()
@@ -473,14 +473,14 @@ describe('Today with calls', () => {
   it('counts sales that wait their turn as more only when a sale goes today', async () => {
     const paced = (symbol: string) => sell({ stock: { isin: symbol, symbol, name: symbol, sector: null }, order: null, later: 'paced', tax: null })
     stub(today({ day: day({ calls: [paced('LT'), paced('TCS'), buy()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region('Sales waiting').getByText('2 sales over the next sessions, in this order')).toBeInTheDocument()
   })
 
   it('lists the holds with their exit lines and long-term dates, the holdings that have no call and the hedge', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const holds = region(/^Hold\b/)
     expect(holds.getByRole('button', { name: 'INFY ₹32,000 Stop loss ₹1,450 −9.4% Long-term in 68 days' })).toBeInTheDocument()
@@ -499,7 +499,7 @@ describe('Today with calls', () => {
     const split = { verb: 'no_call', stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, held: '100', value: null, why: 'corporate_action' } as const
     const hedge = [{ isin: 'INF204KB17I5', symbol: 'GOLDBEES', name: 'Nippon India ETF Gold BeES', quantity: '440', close: null, value: null }]
     stub(today({ day: day({ calls: [hold(), split], hedge }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const holds = region(/^Hold\b/)
     for (const label of ['No call', 'Gold and silver']) {
@@ -511,7 +511,7 @@ describe('Today with calls', () => {
 
   it('says what changed since the day before', async () => {
     stub(today({ day: day({ since: { previous: '2026-12-22', done: ['TATASTEEL'], partly: [], new: [{ verb: 'sell', symbol: 'RELIANCE' }] } }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region('Since the day before').getByText('Since Tue 22 Dec 2026: Groww shows TATASTEEL done. RELIANCE joined the sells.')).toBeInTheDocument()
   })
@@ -947,14 +947,14 @@ describe('Today on a wide screen', () => {
 
   it('shows the first buy to place in a panel of its own, though the rule lists sales first', async () => {
     stub(today({ day: day({ calls: [sell(), buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, order: null, later: 'sector_cap' }), buy()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('region', { name: 'ETERNAL, in detail' })).toBeInTheDocument()
   })
 
   it('shows the first sale when every buy waits, and the call of each row clicked', async () => {
     stub(today({ day: day({ calls: [...day().calls.filter((c) => c.verb !== 'buy'), buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null }, order: null, later: 'book_full' })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     const panel = () => within(screen.getByRole('complementary', { name: 'Details' }))
     expect(panel().getByRole('region', { name: 'RELIANCE, in detail' })).toBeInTheDocument()
@@ -968,7 +968,7 @@ describe('Today on a wide screen', () => {
 
   it('shows the first buy when no sale goes today', async () => {
     stub(today({ day: day({ calls: [hold(), buy()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('region', { name: 'ETERNAL, in detail' })).toBeInTheDocument()
   })
@@ -981,7 +981,7 @@ describe('Today on a phone', () => {
 
   it('shows the first 2 buys, and folds the sales that wait, the holds and how it works', async () => {
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(buyNames()).toHaveLength(2)
     expect(screen.getByRole('button', { name: 'Show 1 more' })).toBeInTheDocument()
@@ -994,7 +994,7 @@ describe('Today on a phone', () => {
 describe('Today with nothing to place', () => {
   it('says so on a quiet day and still lists the holdings', async () => {
     stub(today({ day: day({ calls: [hold()] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(region('Sell today').getByText('Nothing to sell today.')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: /^Hold\b/ })).toBeInTheDocument()
@@ -1002,7 +1002,7 @@ describe('Today with nothing to place', () => {
 
   it('shows the last day under a banner, as that day’s orders and not today’s', async () => {
     stub(today({ waiting: 'not_trading_day', day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByText('The market is closed today. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Sell today' })).not.toBeInTheDocument()
@@ -1016,7 +1016,7 @@ describe('Today with nothing to place', () => {
   it('after the session closes, heads the orders by their day and says they are worked out again', async () => {
     vi.setSystemTime(new Date('2026-12-23T10:05:00Z'))
     stub(today({ closed: true, day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.')).toBeInTheDocument()
     expect(screen.getByText('Closed at 15:30 IST')).toBeInTheDocument()
@@ -1030,7 +1030,7 @@ describe('Today with nothing to place', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByRole('region', { name: 'Sell today' })).toBeInTheDocument()
     await act(() => vi.advanceTimersByTimeAsync(60_000))
@@ -1044,7 +1044,7 @@ describe('Today with nothing to place', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
     stub(today())
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     vi.setSystemTime(new Date(Date.now() - 50))
@@ -1056,7 +1056,7 @@ describe('Today with nothing to place', () => {
   it('words nothing as today’s when the day read is not today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
     stub(today({ day: day({ calls: [...day().calls, buy({ stock: { isin: 'INE001', symbol: 'BEL', name: 'Bharat Electronics', sector: null } })] }) }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByText('Today’s calls could not be read yet. These are the calls of Wed 23 Dec 2026.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Sell today' })).not.toBeInTheDocument()
@@ -1076,7 +1076,7 @@ describe('Today with nothing to place', () => {
         return json({})
       }),
     )
-    const { queryClient } = renderApp('/')
+    const { queryClient } = renderApp('/', { readAuth: true })
     await shown()
     expect(screen.getByRole('region', { name: 'Sell today' })).toBeInTheDocument()
     await act(() => queryClient.refetchQueries({ queryKey: TODAY }))
@@ -1091,11 +1091,11 @@ describe('Today with nothing to place', () => {
     try {
       vi.setSystemTime(new Date('2026-12-23T02:00:00Z'))
       stub(today({ waiting: 'groww_not_today', groww_synced_at: null, day: null }))
-      const early = renderApp('/')
+      const early = renderApp('/', { readAuth: true })
       expect(await screen.findByText('Groww has not synced your holdings today yet. It syncs at 08:50.', {}, { timeout: 10_000 })).toBeInTheDocument()
       early.unmount()
       vi.setSystemTime(new Date('2026-12-23T05:00:00Z'))
-      renderApp('/')
+      renderApp('/', { readAuth: true })
       expect(await screen.findByText('Groww has not synced your holdings today yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
@@ -1104,13 +1104,13 @@ describe('Today with nothing to place', () => {
 
   it('says a day not built before the session closed is missed', async () => {
     stub(today({ waiting: 'missed', day: null }))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     expect(await screen.findByText('Today’s session closed before its calls were built, so there are none today.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('keeps the page when the read fails and reads again on request', async () => {
     stub(json({ detail: 'boom' }, 500))
-    renderApp('/')
+    renderApp('/', { readAuth: true })
     expect(await screen.findByText('Today’s calls could not be loaded (HTTP 500).', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })

@@ -89,7 +89,7 @@ afterEach(() => {
 describe('a locked portfolio', () => {
   it.each(GATED)('shows the unlock card at %s and asks the api for nothing else', async (path, label) => {
     const api = stubApi(LOCKED)
-    renderApp(path)
+    renderApp(path, { readAuth: true })
 
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeInTheDocument()
     const card = within(await screen.findByRole('region', { name: 'Portfolio locked' }))
@@ -101,7 +101,7 @@ describe('a locked portfolio', () => {
 
   it.each(OPEN)('leaves %s open', async (path) => {
     stubApi(LOCKED)
-    renderApp(path)
+    renderApp(path, { readAuth: true })
 
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
     await waitFor(() => expect(mainNav().getByRole('link', { name: 'Today, locked' })).toBeInTheDocument())
@@ -110,7 +110,7 @@ describe('a locked portfolio', () => {
 
   it('marks the sidebar entries that lead only to locked screens', async () => {
     stubApi(LOCKED)
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
 
     const names = () =>
       mainNav()
@@ -136,7 +136,7 @@ describe('a locked portfolio', () => {
       if (path === '/api/suggestions') return alerts.promise
       return json({ detail: 'Unavailable.' }, 503)
     })
-    renderApp('/alerts')
+    renderApp('/alerts', { readAuth: true })
     expect(await screen.findByText('Checking portfolio access.')).toBeInTheDocument()
     expect(asked).toEqual([])
     access.resolve(json(LOCKED))
@@ -155,7 +155,7 @@ describe('a locked portfolio', () => {
   it('opens the screen once the portfolio password is right, and reads everything again', async () => {
     const user = userEvent.setup()
     const api = stubApi(LOCKED, { '/api/picks': fundPicks() })
-    renderApp('/alerts')
+    renderApp('/alerts', { readAuth: true })
     const field = await screen.findByLabelText('Portfolio password')
 
     await user.type(field, 'the-portfolio-password')
@@ -175,7 +175,7 @@ describe('a locked portfolio', () => {
     const user = userEvent.setup()
     const api = stubApi(LOCKED)
     api.unlock = json({ detail }, status)
-    renderApp('/')
+    renderApp('/', { readAuth: true })
 
     await user.type(await screen.findByLabelText('Portfolio password'), 'a-guess')
     await user.click(screen.getByRole('button', { name: 'Unlock' }))
@@ -188,14 +188,14 @@ describe('a locked portfolio', () => {
 
   it('hides the parts of Settings and System that read the portfolio, without asking for them', async () => {
     const api = stubApi(LOCKED)
-    const settings = renderApp('/settings')
+    const settings = renderApp('/settings', { readAuth: true })
     expect(await screen.findByText(/The portfolio is locked on this browser/)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tax rules' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Tax profile' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Exit loads' })).not.toBeInTheDocument()
     settings.unmount()
 
-    renderApp('/settings/system')
+    renderApp('/settings/system', { readAuth: true })
     expect(await screen.findByRole('region', { name: 'Jobs' })).toBeInTheDocument()
     for (const name of ['Connections', 'Raw data', 'Audit log']) {
       expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
@@ -207,8 +207,60 @@ describe('a locked portfolio', () => {
   it('drops the column that says which picks he holds', async () => {
     const picks = fundPicks()
     stubApi(LOCKED, { '/api/picks': { ...picks, picks: picks.picks.map((pick) => ({ ...pick, held: null })) } })
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
 
+    const table = within(await screen.findByRole('table', { name: 'October 2026 top 4 stocks' }))
+    expect(table.getByRole('columnheader', { name: 'Last price' })).toBeInTheDocument()
+    expect(table.queryByRole('columnheader', { name: 'You hold it' })).not.toBeInTheDocument()
+  })
+})
+
+describe('a lock that could not be read', () => {
+  const UNREAD = 'Whether the portfolio is locked could not be read, so it is not shown.'
+
+  function stubUnread(answers: Record<string, unknown> = {}) {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        asked.push(path)
+        return path in answers ? json(answers[path]) : json({ detail: 'Down.' }, 500)
+      }),
+    )
+    return asked
+  }
+
+  it.each(GATED)('keeps %s closed and offers to try again', async (path, label) => {
+    const asked = stubUnread()
+    renderApp(path, { readAuth: true })
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(asked.filter((one) => one !== '/api/auth/state')).toEqual([])
+    // Showing the notice asks nothing again.
+    expect(asked).toHaveLength(1)
+  })
+
+  it('never says in Settings that no lock is set', async () => {
+    stubUnread()
+    renderApp('/settings', { readAuth: true })
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    expect(screen.queryByText(/No portfolio lock is set/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Tax profile' })).not.toBeInTheDocument()
+  })
+
+  it('shows no news, which would name what he holds', async () => {
+    stubUnread({ '/api/news': { sources: [], followed: [{ isin: 'INE1', symbol: 'HELDCO', name: 'Held', held: true, watched: false, candidate_state: null }], items: [], total: 0 } })
+    renderApp('/market/news', { readAuth: true })
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Loading the news.')).not.toBeInTheDocument())
+    expect(screen.queryByText(/HELDCO/)).not.toBeInTheDocument()
+  })
+
+  it('leaves out which picks he holds, even when the api sent it', async () => {
+    stubUnread({ '/api/picks': fundPicks() })
+    renderApp('/picks', { readAuth: true })
     const table = within(await screen.findByRole('table', { name: 'October 2026 top 4 stocks' }))
     expect(table.getByRole('columnheader', { name: 'Last price' })).toBeInTheDocument()
     expect(table.queryByRole('columnheader', { name: 'You hold it' })).not.toBeInTheDocument()
@@ -219,7 +271,7 @@ describe('an unlocked portfolio', () => {
   it('shows the screens, and locks again from Settings', async () => {
     const user = userEvent.setup()
     const api = stubApi(UNLOCKED)
-    renderApp('/settings')
+    renderApp('/settings', { readAuth: true })
     const card = within(await screen.findByRole('region', { name: 'Portfolio lock' }))
     expect(await card.findByText(/Unlocked on this browser until 24 Nov 2099, 21:30 IST\./)).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Tax profile' })).toBeInTheDocument()
@@ -236,7 +288,7 @@ describe('an unlocked portfolio', () => {
 
   it('counts as locked once its deadline has passed, whatever the api last said', async () => {
     const api = stubApi({ ...UNLOCKED, unlocked_until: '2026-11-24T21:30:00+05:30' })
-    renderApp('/alerts')
+    renderApp('/alerts', { readAuth: true })
     expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
     expect(api.asked).toEqual([])
   })
@@ -268,7 +320,7 @@ describe('the sidebar foot', () => {
   it('offers Lock portfolio only while the portfolio is unlocked, and locks from there', async () => {
     const user = userEvent.setup()
     const api = stubApi(UNLOCKED)
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
 
     await user.click(await sidebar().findByRole('button', { name: 'Lock portfolio' }))
 
@@ -284,7 +336,7 @@ describe('the sidebar foot', () => {
     ['not set', NO_LOCK],
   ])('offers no Lock portfolio while the lock is %s', async (_, state) => {
     stubApi(state)
-    renderApp('/settings/advanced')
+    renderApp('/settings/advanced', { readAuth: true })
 
     expect(await screen.findByRole('list', { name: 'Advanced screens' })).toBeInTheDocument()
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled())
@@ -295,7 +347,7 @@ describe('the sidebar foot', () => {
   it('names both buttons in the icon rail', async () => {
     const user = userEvent.setup()
     stubApi(UNLOCKED)
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
     await sidebar().findByRole('button', { name: 'Lock portfolio' })
 
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
@@ -310,7 +362,7 @@ describe('the sidebar foot', () => {
   it('says so when the lock did not take', async () => {
     const user = userEvent.setup()
     stubApi(UNLOCKED)
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
     const button = await sidebar().findByRole('button', { name: 'Lock portfolio' })
     vi.mocked(fetch).mockImplementationOnce(async () => json({ detail: 'Down.' }, 500))
 
@@ -324,7 +376,7 @@ describe('the sidebar foot', () => {
     const user = userEvent.setup()
     vi.stubGlobal('innerWidth', 390)
     stubApi(UNLOCKED)
-    renderApp('/picks')
+    renderApp('/picks', { readAuth: true })
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
 
@@ -337,7 +389,7 @@ describe('the sidebar foot', () => {
 describe('with no portfolio lock set', () => {
   it('shows every screen and says how to set one', async () => {
     const api = stubApi(NO_LOCK)
-    renderApp('/settings')
+    renderApp('/settings', { readAuth: true })
 
     const card = await screen.findByRole('region', { name: 'Portfolio lock' })
     expect(await within(card).findByText(/No portfolio lock is set, so anyone who logs in sees your portfolio/)).toBeInTheDocument()

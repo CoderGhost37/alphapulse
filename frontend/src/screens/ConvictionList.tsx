@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react'
 import { Fragment, useId, useState, type ReactNode } from 'react'
+import { showsPortfolio, usePortfolioAccess } from '../api/auth'
 import { useConvictionStock, useFundConviction, type ConvictionMonth, type ConvictionRow, type ConvictionScheme } from '../api/picks'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { DataTable, type Column } from '../components/DataTable'
@@ -76,7 +77,8 @@ function Compared({ month }: { month: ConvictionMonth }) {
 function Stocks({ month: compared, rows }: { month: ConvictionMonth; rows: readonly ConvictionRow[] }) {
   const month = compared.month
   const [open, setOpen] = useState<string | null>(null)
-  const holdings = rows.every((row) => row.held !== null)
+  const mayShow = showsPortfolio(usePortfolioAccess())
+  const holdings = mayShow && rows.every((row) => row.held !== null)
   const headers = ['Rank', 'Company', 'Schemes buying more', 'Points added', 'Largest buy', 'Cut', ...(holdings ? ['You hold it'] : [])]
   return (
     <div className={styles.table}>

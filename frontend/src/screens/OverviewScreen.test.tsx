@@ -171,7 +171,7 @@ describe('Overview', () => {
         return json({})
       }),
     )
-    const { router } = renderApp('/overview')
+    const { router } = renderApp('/overview', { readAuth: true })
     await ready()
 
     await act(() => router.navigate('/'))
@@ -184,28 +184,28 @@ describe('Overview', () => {
 
   it('says it is loading until the cards arrive', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('Loading the overview.')).toBeInTheDocument()
     expect(await ready()).toBeInTheDocument()
   })
 
   it('shows the unlock card while the portfolio is locked', async () => {
     stub(overview(), { portfolio_lock_set: true, portfolio_unlocked: false })
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByLabelText('Portfolio password', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Next steps' })).not.toBeInTheDocument()
   })
 
   it('offers to try again when the overview cannot be read', async () => {
     stub(json({ detail: 'boom' }, 500))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('The overview could not be loaded (HTTP 500).', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('lays the cards out in order, each with a link to its detail', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
     expect(titles).toEqual([
@@ -226,7 +226,7 @@ describe('Overview', () => {
 
   it('lists today’s orders from the same read as Today', async () => {
     stub(overview(), {}, sales())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const steps = card('Next steps')
     expect(await steps.findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
@@ -243,7 +243,7 @@ describe('Overview', () => {
   it('drops an order Groww shows done and says when every order is done', async () => {
     const calls = sales().day?.calls ?? []
     stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), ...calls.slice(1)] }) }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(await card('Next steps').findByText('1 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
@@ -252,7 +252,7 @@ describe('Overview', () => {
   it('shows what is left of a part-filled order beside part of it done', async () => {
     const part = buy({ order: { shares: 100, limit: '336.35', amount: '33635.00' }, progress: { state: 'partly', filled: 60, left: 40 } })
     stub(overview(), {}, today({ day: day({ calls: [part, hold()] }) }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const steps = card('Next steps')
     expect(await steps.findByText('BUY 40 more of 100', {}, { timeout: 10_000 })).toBeInTheDocument()
@@ -263,19 +263,19 @@ describe('Overview', () => {
 
   it('says when every order of today is done', async () => {
     stub(overview(), {}, today({ day: day({ calls: [sell({ progress: { state: 'done', filled: 49, left: 0 } }), hold()] }) }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('Groww shows every order of today done.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('says when there is nothing to do today', async () => {
     stub(overview(), {}, today({ day: day({ calls: [hold()] }) }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('Nothing to do today', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('shows no orders from an earlier day, only why today’s are not out', async () => {
     stub(overview(), {}, today({ waiting: 'not_trading_day' }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('The market is closed today.', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText(/These are the calls of/)).not.toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
@@ -283,7 +283,7 @@ describe('Overview', () => {
 
   it('shows no orders once the session has closed, only that they are worked out again', async () => {
     stub(overview(), {}, today({ closed: true }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(await card('Next steps').findByText('The session of Wed 23 Dec 2026 has closed. What is not done is worked out again the next trading morning.', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
@@ -293,7 +293,7 @@ describe('Overview', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-12-23T09:59:00Z'))
     stub(overview(), {}, sales())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(await card('Next steps').findByText('2 of 2 orders left', {}, { timeout: 10_000 })).toBeInTheDocument()
     await act(() => vi.advanceTimersByTimeAsync(60_000))
@@ -304,7 +304,7 @@ describe('Overview', () => {
   it('shows no orders from a read that is not of today’s date', async () => {
     vi.setSystemTime(new Date('2026-12-24T05:00:00Z'))
     stub(overview(), {}, today({ closes_at: null }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(await card('Next steps').findByText('Today’s calls could not be read yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Next steps').queryByText('Reliance Industries')).not.toBeInTheDocument()
@@ -312,13 +312,13 @@ describe('Overview', () => {
 
   it('says why there are no calls yet', async () => {
     stub(overview(), {}, today({ waiting: 'no_groww_sync', groww_synced_at: null, day: null }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('Groww has not synced your holdings yet.', {}, { timeout: 10_000 })).toBeInTheDocument()
   })
 
   it('compares the holdings with the same rupees in the Nifty 50 index, and says what it compares', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const index = card('Your money against an index fund')
     expect(
@@ -337,21 +337,21 @@ describe('Overview', () => {
 
   it('gives one date when his prices and the index close on the same day', async () => {
     stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25', value_from: '2026-11-25' } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your money against an index fund').getByText('Both at the closes of 25 Nov 2026')).toBeInTheDocument()
   })
 
   it('names a holding priced more than a week before the newest price', async () => {
     stub(overview({ index: { ...overview().index, stale_prices: [{ label: 'TCS', day: '2026-11-12' }] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your money against an index fund').getByText('TCS is priced at 12 Nov 2026, 14 days before the newest price, so its value may be out of date.')).toBeInTheDocument()
   })
 
   it('gives his prices’ date when only the newest of them shares the index’s', async () => {
     stub(overview({ index: { ...overview().index, value_as_of: '2026-11-25', value_from: '2026-11-20' } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your money against an index fund').getByText('Your prices up to 25 Nov 2026 · the index’s close of 25 Nov 2026')).toBeInTheDocument()
   })
@@ -372,7 +372,7 @@ describe('Overview', () => {
         },
       }),
     )
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const index = card('Your money against an index fund')
     expect(
@@ -387,7 +387,7 @@ describe('Overview', () => {
 
   it('withholds the comparison with its reason and a link to put it right', async () => {
     stub(overview({ index: { ...overview().index, reason: 'Groww holds 7 of RELIANCE and your imported trades hold 10.', fix: 'portfolio', points: [] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const index = card('Your money against an index fund')
     expect(index.getByText('Groww holds 7 of RELIANCE and your imported trades hold 10.')).toBeInTheDocument()
@@ -397,7 +397,7 @@ describe('Overview', () => {
 
   it('shows the allowance used with a meter and the lots turning long-term soon', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const allowance = card('This year’s tax-free allowance')
     expect(allowance.getByText('₹95,000 of ₹1,25,000 used · ₹30,000 left')).toBeInTheDocument()
@@ -419,7 +419,7 @@ describe('Overview', () => {
         },
       }),
     )
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
     expect(card.getByText('Groww shows 2 sales that are not in your imported trades. The used figure leaves them out and may be too low.')).toBeInTheDocument()
@@ -432,7 +432,7 @@ describe('Overview', () => {
     const allowance = overview().allowance
     const lot = { name: 'Flexi Fund', long_term_on: '2026-12-08', quantity: '12.345', units: true, gain: '100.00' }
     stub(overview({ allowance: { ...allowance, soon: [lot, lot] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const card = within(screen.getByRole('region', { name: 'This year’s tax-free allowance' }))
     expect(card.getAllByText(/Flexi Fund, 12.345 units/)).toHaveLength(2)
@@ -440,7 +440,7 @@ describe('Overview', () => {
 
   it('names every kind in the ring with rupees and percent, and no cash he can no longer state', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const where = card('Where your money is')
     const legend = within(where.getByRole('list'))
@@ -456,7 +456,7 @@ describe('Overview', () => {
 
   it('warns when one sector is above a quarter of the stocks, and gives each holding its gain', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your stocks by sector').getByText('Banks is 61.5% of your stocks, more than a quarter.')).toBeInTheDocument()
     const largest = card('Largest holdings')
@@ -466,7 +466,7 @@ describe('Overview', () => {
 
   it('says the shares are of priced holdings when some have no price', async () => {
     stub(overview({ sectors: { ...overview().sectors, unpriced: 1 }, largest: { ...overview().largest, unpriced: 2 } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your stocks by sector').getByText('Shares are of your priced stocks: 1 has no price yet.')).toBeInTheDocument()
     expect(card('Largest holdings').getByText('Shares are of your priced holdings: 2 have no price yet.')).toBeInTheDocument()
@@ -474,14 +474,14 @@ describe('Overview', () => {
 
   it('says he holds no stocks when he holds only funds and ETFs', async () => {
     stub(overview({ sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0, unvouched: [] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your stocks by sector').getByText('You hold no stocks, only funds and ETFs.')).toBeInTheDocument()
   })
 
   it('says an overdue fund list has been due since its date', async () => {
     stub(overview({ as_of: '2026-12-20' }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Fund picks').getByText('Next list: the Nov 2026 files have been due since 12 Dec 2026.')).toBeInTheDocument()
   })
@@ -497,7 +497,7 @@ describe('Overview', () => {
         allowance: { ...base.allowance, unvouched: flagged },
       }),
     )
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     for (const name of ['Where your money is', 'Your stocks by sector', 'Largest holdings']) {
       expect(card(name).getByText('Groww’s count of RELIANCE differs from your imported trades, so it is valued at Groww’s count with no gain.')).toBeInTheDocument()
@@ -509,7 +509,7 @@ describe('Overview', () => {
   it('says when a list or the plan could not be read instead of dropping it', async () => {
     const where = overview().where
     stub(overview({ where: { ...where, cash: null, cash_on: null, cash_unknown: true, fund_list_known: false, fund_list_unreadable: true } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const ring = card('Where your money is')
     expect(ring.getByText('The fund list could not be read, so its stocks count as other stocks.')).toBeInTheDocument()
@@ -524,7 +524,7 @@ describe('Overview', () => {
       { label: 'Flexi Fund', fix: 'portfolio' as const, doubt: 'ledger' as const, valued: false },
     ]
     stub(overview({ where: { ...base.where, unvouched: flagged }, largest: { ...base.largest, holdings: [{ ...base.largest.holdings[0]!, gain: null, gain_percent: null, no_lots: false }] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const ring = card('Where your money is')
     expect(ring.getByText('A split or bonus of MCX waits to be confirmed, so it is valued at Groww’s count with no gain.')).toBeInTheDocument()
@@ -536,7 +536,7 @@ describe('Overview', () => {
 
   it('gives the two rules the same four lines', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const fund = card('Fund picks')
     expect(fund.getByText('Next list: after the Nov 2026 files arrive, about 12 Dec 2026.')).toBeInTheDocument()
@@ -550,7 +550,7 @@ describe('Overview', () => {
 
   it('says the held counts are not available when his holdings could not be read', async () => {
     stub(overview({ fund_picks: { ...overview().fund_picks, held: null }, trend_calm: { ...overview().trend_calm, held: null } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     for (const name of ['Fund picks', 'Trend 20']) {
       expect(card(name).getByText('Not available: your holdings could not be read.')).toBeInTheDocument()
@@ -561,27 +561,27 @@ describe('Overview', () => {
   it('says when a Trend 20 review is open or waiting for its closes', async () => {
     const base = overview().trend_calm
     stub(overview({ trend_calm: { ...base, review_open: true, latest_trade: '2026-12-01' } }))
-    const first = renderApp('/overview')
+    const first = renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Trend 20').getByText(/^The review of 1 Dec 2026 is open: its entry prices fill in once its prices are stored\./)).toBeInTheDocument()
     first.unmount()
 
     stub(overview({ trend_calm: { ...base, waiting: { signal_date: '2026-11-30', trade_date: '2026-12-01', prices_of: '2026-11-30' } } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Trend 20').getByText(/^The review that trades on 1 Dec 2026 is waiting for the closes of 30 Nov 2026\./)).toBeInTheDocument()
   })
 
   it('says Trend 20 is not available yet when nothing is stored', async () => {
     stub(overview({ trend_calm: { ...overview().trend_calm, reason: 'The Trend 20 rule has no stored review and record yet.', next_trade: null, chart: [] } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Trend 20').getByText(/Not available yet\. The Trend 20 rule has no stored review/)).toBeInTheDocument()
   })
 
   it('says how fresh each source is in words', async () => {
     stub(overview())
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const fresh = card('Is the data fresh?')
     const rows = fresh.getAllByRole('listitem').map((item) => item.textContent)
@@ -596,7 +596,7 @@ describe('Overview', () => {
   it('says the trades only match Groww’s snapshot, never that they are fresh', async () => {
     const freshness = overview().freshness
     stub(overview({ freshness: { ...freshness, trades: { day: '2026-11-20', age_days: 6, fresh: true, behind: 0 } } }))
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     const rows = card('Is the data fresh?').getAllByRole('listitem').map((item) => item.textContent)
     expect(rows[3]).toBe('Trades through20 Nov 2026Quantities match Groww’s snapshot of 26 Nov 2026')
@@ -609,7 +609,7 @@ describe('Overview', () => {
         sectors: { reason: FAILED, bars: [], stock_value: null, heavy: null, unpriced: 0, unvouched: [] },
       }),
     )
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     await ready()
     expect(card('Your money against an index fund').getByText(/A holding in the ledger has no price yet/)).toBeInTheDocument()
     expect(card('Your stocks by sector').getByText(FAILED)).toBeInTheDocument()
@@ -624,7 +624,7 @@ describe('Overview', () => {
         sectors: { reason: null, bars: [], stock_value: '0.00', heavy: null, unpriced: 0, unvouched: [] },
       }),
     )
-    renderApp('/overview')
+    renderApp('/overview', { readAuth: true })
     expect(await screen.findByText('No holdings yet', {}, { timeout: 10_000 })).toBeInTheDocument()
     expect(card('Where your money is').getByText('Nothing is held yet.')).toBeInTheDocument()
   })

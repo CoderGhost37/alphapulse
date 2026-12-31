@@ -77,19 +77,22 @@ export const useLogoutEverywhere = () => useEndSessions('/api/auth/logout-everyw
 
 /**
  * Whether this browser may see the portfolio. `open` when no portfolio lock is set, so a login
- * is enough. `unknown` until the api has said.
+ * is enough. `unknown` until the api has said, `unread` when it could not be asked.
  */
-export type PortfolioAccess = 'unknown' | 'open' | 'locked' | 'unlocked'
+export type PortfolioAccess = 'unknown' | 'unread' | 'open' | 'locked' | 'unlocked'
 
-/** An unlock past its own deadline, which this browser knows without asking, so it holds offline too. */
+/**
+ * An unlock past its own deadline, which this browser knows without asking, so it holds offline
+ * too. One with no deadline could never be ended here, so it counts as past.
+ */
 function expired(state: AuthState): boolean {
-  return state.unlocked_until !== null && Date.parse(state.unlocked_until) <= Date.now()
+  return state.unlocked_until === null || !(Date.parse(state.unlocked_until) > Date.now())
 }
 
 export function usePortfolioAccess(): PortfolioAccess {
   const { data, isError } = useAuthState()
-  // With no reading the screens ask anyway: the api refuses what this browser may not see.
-  if (!data) return isError ? 'open' : 'unknown'
+  // With no reading there is no deadline to hold this browser to, so nothing private shows.
+  if (!data) return isError ? 'unread' : 'unknown'
   if (!data.portfolio_lock_set) return 'open'
   return data.portfolio_unlocked && !expired(data) ? 'unlocked' : 'locked'
 }

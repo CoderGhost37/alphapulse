@@ -4,7 +4,7 @@ import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { formatIstDateTime } from '../lib/format'
-import { UnlockForm } from '../shell/PortfolioGate'
+import { AccessUnread, UnlockForm } from '../shell/PortfolioGate'
 import styles from './SystemCards.module.css'
 
 const COVERS = 'Today, Portfolio, Alerts and Rules, and the parts of other screens that show your holdings'
@@ -20,6 +20,7 @@ export function PortfolioLockCard() {
       description={`A second password on ${COVERS}. With it you can share the login password without sharing your portfolio.`}
     >
       {access === 'unknown' && <LoadingSkeleton shapes={['form']}>Checking portfolio access.</LoadingSkeleton>}
+      {access === 'unread' && <AccessUnread />}
       {access === 'open' && (
         <p className={styles.note}>
           No portfolio lock is set, so anyone who logs in sees your portfolio. To set one, run{' '}

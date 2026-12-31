@@ -551,9 +551,11 @@ def test_a_quote_on_another_basis_than_the_stored_close_reprices_nothing(
 
     # A count that does not match the lots may be from after the split: no value then.
     sync(clean_ops, at(MONDAY, 8, 52), {held: "100"})
-    (counted,) = get(at(MONDAY, 10, 2))["positions"]
-    if sent == "moved":
-        assert counted["value"] is None and counted["unsettled"]
+    body = get(at(MONDAY, 10, 2))
+    (counted,) = body["positions"]
+    assert counted["value"] is None and counted["unsettled"]
+    assert counted["day_change"] is None and counted["stop"] is None
+    assert body["totals"]["value"] is None and body["totals"]["value_left_out"] == 1
 
 
 def test_a_previous_close_a_rounding_away_from_the_stored_one_still_counts(
@@ -567,20 +569,78 @@ def test_a_previous_close_a_rounding_away_from_the_stored_one_still_counts(
     assert get(at(MONDAY, 10, 2))["positions"][0]["price"]["basis"] == "close"
 
 
-def test_a_stop_line_from_before_the_history_was_adjusted_is_withheld(
-    clean_ops: Engine, held: int, redis: Redis
-) -> None:
-    built(clean_ops)
-    assert get(at(MONDAY, 10))["positions"][0]["stop"] is not None
-    with Session(clean_ops) as session:
+def adjusted_tenfold(engine: Engine, held: int, before: date) -> None:
+    """The source restates every bar before `before` for a 1:10 split."""
+    with Session(engine) as session:
         session.execute(
             update(PriceBar)
-            .where(PriceBar.instrument_id == held)
+            .where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at < datetime.combine(before, time(), IST),
+            )
             .values({c: getattr(PriceBar, c) / 10 for c in ("open", "high", "low", "close")})
         )
         session.commit()
-    (position,) = get(at(MONDAY, 10))["positions"]
-    assert position["stop"] is None and "old price" in position["stop_missing"]
+
+
+def withheld(body: Any) -> None:
+    (position,) = body["positions"]
+    assert position["reconciliation"] == "reconciled" and "adjusted" in position["unsettled"]
+    for figure in ("value", "gain", "gain_pct", "day_change", "entry", "turning", "stop"):
+        assert position[figure] is None, figure
+    assert position["versus"] == [] and position["tax"]["tax"] is None
+    totals = body["totals"]
+    for figure in ("value", "invested", "gain", "gain_pct", "day_change"):
+        assert totals[figure] is None, figure
+    assert totals["tax"]["tax"] is None
+    assert all(found["excess_pct"] is None for found in totals["versus"])
+    assert totals["value_left_out"] == totals["gain_left_out"] == totals["tax_left_out"] == 1
+
+
+def test_an_adjusted_history_withholds_every_figure_it_would_shrink(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter
+) -> None:
+    built(clean_ops)
+    (before,) = get(at(MONDAY, 10))["positions"]
+    assert before["value"] is not None and before["stop"] is not None
+    adjusted_tenfold(clean_ops, held, MONDAY)
+    # Groww and the lots still agree on ten shares, from before the split.
+    withheld(get(at(MONDAY, 10)))
+    # A live price on the new basis does not settle the count either.
+    last = close_of(ids, held, SIGNAL)
+    quoted(writer, HELD, last, last, at(MONDAY, 10, 1))
+    withheld(get(at(MONDAY, 10, 2)))
+
+    # Tuesday's calls are built from adjusted closes, and the count is still the old one.
+    tuesday = date(2025, 6, 3)
+    with Session(clean_ops) as session:
+        for iid in ids.values():
+            close(session, session.get_one(Instrument, iid), MONDAY, "15")
+        session.commit()
+    sync(clean_ops, at(tuesday, 8, 52), {held: "10"})
+    run(clean_ops, at(tuesday, 9))
+    withheld(get(at(tuesday, 9, 5)))
+
+
+def test_a_split_on_file_settles_an_adjusted_history(
+    clean_ops: Engine, held: int, redis: Redis
+) -> None:
+    built(clean_ops)
+    adjusted_tenfold(clean_ops, held, MONDAY)
+    thursday = date(2025, 6, 5)
+    with Session(clean_ops) as session:
+        stock = session.get_one(Instrument, held)
+        add_action(session, stock, CorporateActionType.SPLIT, MONDAY, 1, 10, now=at(MONDAY, 12))
+        close(session, stock, date(2025, 6, 4), "14.90")
+        session.commit()
+    # Groww still shows the ten shares from before it.
+    sync(clean_ops, at(thursday, 8, 50), {held: "10"})
+    (late,) = get(at(thursday, 9))["positions"]
+    assert late["unsettled"] and (late["value"], late["day_change"]) == (None, None)
+    sync(clean_ops, at(thursday, 8, 50), {held: "100"})
+    (position,) = get(at(thursday, 9))["positions"]
+    assert position["unsettled"] is None
+    assert (position["value"], position["gain"]) == ("1490.00", "370.00")
 
 
 def test_a_quote_from_an_older_session_is_never_the_price(
@@ -626,6 +686,91 @@ def test_an_old_quote_leaves_the_stored_close_and_its_figures(
     quoted(writer, HELD, last + 5, last, at(SIGNAL, 15, 29))
     (position,) = get(at(MONDAY, 9, 5))["positions"]
     assert position["price"]["basis"] == "last_trade" and position["day_change"] == "50.00"
+
+
+@pytest.mark.parametrize("previous", ["same", "moved", "missing"])
+def test_an_old_quote_decides_nothing_of_an_unreconciled_holding(
+    clean_ops: Engine, held: int, ids: dict[int, int], writer: LiveWriter, previous: str
+) -> None:
+    built(clean_ops, groww_count="12")
+    before = get(at(MONDAY, 10))
+    assert before["positions"][0]["value"] and before["positions"][0]["stop"]
+    # Friday's close is missing, so a quote of Wednesday is newer than Tuesday's and too old.
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at >= datetime(2025, 5, 28, tzinfo=IST),
+                PriceBar.starts_at < datetime(2025, 5, 31, tzinfo=IST),
+            )
+        )
+        session.commit()
+    without = get(at(MONDAY, 10))
+    assert without["positions"][0]["value"] and without["positions"][0]["stop"]
+    last = close_of(ids, held, date(2025, 5, 27))
+    sent = {"same": last, "moved": last / 10, "missing": None}[previous]
+    quoted(writer, HELD, last + 5, sent, at(date(2025, 5, 28), 15, 29))
+    after = get(at(MONDAY, 10))
+    assert "too old" in after["positions"][0].pop("quote_left_out")
+    without["positions"][0].pop("quote_left_out")
+    assert after["positions"] == without["positions"]
+    assert after["totals"] == without["totals"]
+
+
+@pytest.mark.parametrize(
+    ("traded", "accepted"),
+    [
+        (at(date(2025, 5, 31), 11), False),  # Saturday
+        (at(SIGNAL, 8, 1), False),
+        (at(SIGNAL, 15, 29), True),
+        (at(SIGNAL, 16, 0), True),  # the post-close session
+        (at(SIGNAL, 17, 0), False),
+        (at(MONDAY, 8, 1), False),
+        (at(MONDAY, 9, 14), False),
+        (at(MONDAY, 9, 15), True),
+        (at(MONDAY, 10, 1), True),
+        (at(MONDAY, 10, 1) + timedelta(seconds=3), True),  # two clocks apart
+        (at(MONDAY, 10, 2), False),
+        (at(MONDAY, 14, 1), False),
+    ],
+)
+def test_a_trade_counts_only_in_market_hours_and_never_from_the_future(
+    clean_ops: Engine,
+    held: int,
+    ids: dict[int, int],
+    writer: LiveWriter,
+    traded: datetime,
+    accepted: bool,
+) -> None:
+    with Session(clean_ops) as session:
+        session.execute(
+            delete(PriceBar).where(
+                PriceBar.instrument_id == held,
+                PriceBar.starts_at >= datetime.combine(SIGNAL, time(), IST),
+            )
+        )
+        session.commit()
+    sync(clean_ops, at(MONDAY, 8, 52), {held: "10"})
+    last = close_of(ids, held, THURSDAY)
+    quoted(writer, HELD, last + 5, last, traded)
+    (position,) = get(at(MONDAY, 10, 1))["positions"]
+    assert (position["price"]["basis"] != "close") is accepted
+    assert (position["quote_left_out"] is None) is accepted
+
+
+def test_a_change_from_before_an_unreconciled_buy_is_withheld(
+    clean_ops: Engine, held: int, ids: dict[int, int], redis: Redis
+) -> None:
+    bought(clean_ops, 5, MONDAY, "10", "50")
+    sync(clean_ops, at(MONDAY, 9, 5), {held: "10", ids[5]: "9"})
+    body = get(at(MONDAY, 9, 10))
+    new = row(body, 5)
+    assert new["reconciliation"] == "unreconciled" and new["price"]["day"] == "2025-05-30"
+    assert new["value"] is not None
+    assert (new["day_change"], new["day_change_pct"]) == (None, None)
+    totals = body["totals"]
+    assert totals["day_change"] == row(body, HELD)["day_change"]
+    assert totals["day_change_left_out"] == 1
 
 
 def test_a_price_from_before_the_buy_makes_no_gain_day_change_or_tax(

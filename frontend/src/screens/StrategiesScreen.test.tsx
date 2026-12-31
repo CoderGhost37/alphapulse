@@ -55,7 +55,7 @@ function stub({ unlocked = true, trendStatus = 200, todays = today(), todayStatu
     const json = (body: unknown, status = 200) => Response.json(body, { status })
     switch (url.pathname) {
       case '/api/auth/state':
-        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked && todayStatus() !== 423, unlocked_until: null })
+        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked, unlocked_until: unlocked ? '2099-01-01T00:00:00Z' : null })
       case '/api/trendcalm':
         if (trendStatus !== 200) return json({ detail: 'No run of Trend 20 is stored yet.' }, trendStatus)
         return json(url.searchParams.get('rule') === 'midcap20' ? midcapPage() : page())
@@ -106,7 +106,7 @@ describe('fund record', () => {
 describe('Strategies', () => {
   it('opens on Trend 20 with its 20 and its stored record, and links to the full page', async () => {
     const requests = stub()
-    renderApp('/strategies')
+    renderApp('/strategies', { readAuth: true })
     expect(screen.getByRole('heading', { level: 1, name: 'Trend 20' })).toBeInTheDocument()
     const live = section('Live signals')
     expect(await live.findByText('Multi Commodity')).toBeInTheDocument()
@@ -121,7 +121,7 @@ describe('Strategies', () => {
 
   it('reads Midcap Trend 20 by its own key', async () => {
     const requests = stub()
-    renderApp('/strategies/midcap-trend-20')
+    renderApp('/strategies/midcap-trend-20', { readAuth: true })
     await section('Live signals').findAllByRole('row')
     expect(requests.filter((r) => r.startsWith('/api/trendcalm'))).toEqual(['/api/trendcalm?rule=midcap20'])
     expect(screen.getByRole('link', { name: 'Open the full Midcap Trend 20 page' })).toHaveAttribute('href', '/midcap-trend-20')
@@ -129,14 +129,14 @@ describe('Strategies', () => {
 
   it('says when no run of the rule is stored', async () => {
     stub({ trendStatus: 404 })
-    renderApp('/strategies')
+    renderApp('/strategies', { readAuth: true })
     expect(await section('Live signals').findByText('No Trend 20 run yet')).toBeInTheDocument()
     expect(section('Backtest results').getByText('No run of Trend 20 is stored yet.')).toBeInTheDocument()
   })
 
   it('shows the fund list and its monthly tests against the Nifty 50', async () => {
     stub()
-    renderApp('/strategies/fund-picks')
+    renderApp('/strategies/fund-picks', { readAuth: true })
     const live = section('Live signals')
     expect(await live.findByText('ICICI Bank')).toBeInTheDocument()
     expect(live.getByText(/New this month:/).parentElement).toHaveTextContent('Reliance Industries')
@@ -150,7 +150,7 @@ describe('Strategies', () => {
 
   it('tests Bought more on its own column and reads the newest month', async () => {
     const requests = stub()
-    renderApp('/strategies/bought-more')
+    renderApp('/strategies/bought-more', { readAuth: true })
     expect(await section('Live signals').findByText('Bharti Airtel Limited')).toBeInTheDocument()
     expect(await section('Backtest results').findByText('1 of 3')).toBeInTheDocument()
     expect(section('Backtest results').getByText(/out of 4 disclosure months stored/)).toBeInTheDocument()
@@ -159,7 +159,7 @@ describe('Strategies', () => {
 
   it('keeps the daily calls behind the portfolio lock and reads nothing of the book while locked', async () => {
     const requests = stub({ unlocked: false })
-    renderApp('/strategies/daily-calls')
+    renderApp('/strategies/daily-calls', { readAuth: true })
     expect(await screen.findByRole('heading', { level: 1, name: 'Daily calls' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Live signals' })).not.toBeInTheDocument()
     expect(requests).not.toContain('/api/today')
@@ -167,7 +167,7 @@ describe('Strategies', () => {
 
   it('shows today’s orders and the offline backtest once unlocked', async () => {
     stub({ todays: today({ day: day({ calls: day().calls.filter((c) => c.verb !== 'buy') }) }) })
-    renderApp('/strategies/daily-calls')
+    renderApp('/strategies/daily-calls', { readAuth: true })
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByText('Today, Wed 23 Dec 2026: 2 sells')).toBeInTheDocument()
     expect(live.getAllByRole('row').map((row) => row.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^SELLStock: RELIANCE/), expect.stringMatching(/^SELLStock: TMPV/)]))
@@ -181,7 +181,7 @@ describe('Strategies', () => {
   it('marks an order Groww shows done, and says when the calls are not today’s', async () => {
     const done = sell({ progress: { state: 'done', filled: 49, left: 0 } })
     stub({ todays: today({ waiting: 'groww_not_today', day: day({ trade_date: '2026-12-22', calls: [done] }) }) })
-    renderApp('/strategies/daily-calls')
+    renderApp('/strategies/daily-calls', { readAuth: true })
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByRole('note')).toHaveTextContent(/These are the calls of Tue 22 Dec 2026\.$/)
     expect(live.getByRole('table', { name: 'Orders of Tue 22 Dec 2026' })).toBeInTheDocument()
@@ -191,7 +191,7 @@ describe('Strategies', () => {
   it('keeps the last calls under a failed refresh, and drops them when the portfolio locks', async () => {
     let status = 200
     stub({ todayStatus: () => status })
-    const { queryClient, router } = renderApp('/strategies/daily-calls')
+    const { queryClient, router } = renderApp('/strategies/daily-calls', { readAuth: true })
     const live = within(await screen.findByRole('region', { name: 'Live signals' }))
     expect(await live.findByRole('table', { name: 'Do today' })).toBeInTheDocument()
 
@@ -217,7 +217,7 @@ describe('Strategies', () => {
 
   it('ranks sectors by the latest run, unscored last, beside the sector backtest', async () => {
     stub()
-    renderApp('/strategies/sector-model')
+    renderApp('/strategies/sector-model', { readAuth: true })
     const live = section('Live signals')
     await live.findByText('Automobiles')
     const names = live.getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent)
