@@ -45,8 +45,13 @@ services:
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
       # The id of Kushagra's own chat with the bot, from the server's environment.
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-    # The only service that sees broker credentials, the FRED and OpenAI keys and the Telegram
-    # bot's token.
+      # Kushagra's Grok Bot routine's webhook, from the server's environment, and its signing
+      # secret. Either unset turns the channel off.
+      GROK_WEBHOOK_URL: ${GROK_WEBHOOK_URL:-}
+      GROK_WEBHOOK_SECRET_FILE: /run/secrets/grok_webhook_secret
+      APP_URL: ${APP_URL:-}
+    # The only service that sees broker credentials, the FRED and OpenAI keys, the Telegram
+    # bot's token and the Grok Bot signing secret.
     secrets:
       - db_password
       - broker
@@ -56,6 +61,7 @@ services:
       - groww_totp_token
       - groww_totp_secret
       - telegram_bot_token
+      - grok_webhook_secret
 
   feed:
     <<: *db-client
@@ -86,3 +92,5 @@ secrets:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/groww_totp_secret
   telegram_bot_token:
     file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/telegram_bot_token
+  grok_webhook_secret:
+    file: ${ALPHAPULSE_SECRETS_DIR:-/etc/alphapulse}/grok_webhook_secret

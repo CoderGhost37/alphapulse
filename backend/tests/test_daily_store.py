@@ -189,6 +189,12 @@ def test_the_job_builds_the_day_once_and_never_again(
     assert day.kept is not None and day.kept <= rule.SLOTS
     assert day.market is not None and rule.regime(day.market) in {Regime.GREEN, Regime.AMBER}
     assert day.market.breadth is not None
+    # Each held stock in the pool has its place by traded value, for the drop-out alert.
+    traded = today.stored.body.traded
+    pool = today.stored.body.pool
+    held = {c.stock.isin for c in calls if isinstance(c, Sell | rule.Hold)}
+    assert traded and set(traded) <= held
+    assert all(1 <= place <= pool for place in traded.values())
 
 
 def test_it_waits_for_groww_to_sync_today(clean_ops: Engine, ids: dict[int, int]) -> None:

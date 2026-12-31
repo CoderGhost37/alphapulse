@@ -66,6 +66,8 @@ The same file also defines the one-shot commands, such as `alphapulse job run` a
 
 **Suggestions.** The `rules` job and the feed's live stops store a rule event each time a rule fires. The `suggestions` job turns each new rule event and each data-health finding into one suggestion. It also builds one fund picks digest for each month file and wording, once Groww has synced within 3 days. `backend/src/alphapulse/suggestions/channels.py` delivers it to the in-app inbox and, when `wants_telegram` picks it, to Telegram. `backend/src/alphapulse/telegram.py` is the only module that talks to Telegram.
 
+**Alerts.** `backend/src/alphapulse/alerts/` writes each alert once as a suggestion of kind `alert`, keyed `alert:<type>:<IST day>:<ISIN>`. The `suggestions` job reads today's stored `daily_day` for a stop met, a holding near the exit and a strong buy waiting for a slot; it never works a call out again. The `live_alerts` job reads the feed's quotes from Redis through `LiveReader` each minute of the session for a big move or a circuit limit, so it asks no broker for anything, and it sees only the holdings the feed follows. It raises nothing unless the stored calendar has the market open, the feed's status is live and Groww synced that day, because quotes stay in Redis when the feed stops. Only the `suggestions` job sends Grok Bot's digest, and it waits for an alert the other job is sending on Telegram, so the digest goes out whole. Just before each send, a channel reads the alert's state and the channel choices again, and Grok Bot's retries read the choices before every try; an alert of no known type is sent nowhere outside the inbox. Both jobs then deliver: Telegram as above, and Grok Bot through `backend/src/alphapulse/grok.py`, the only module that talks to Grok Bot, with each post signed. Kushagra's channel choices per alert type are the `alert_channels` row of `user_settings`.
+
 ## One list for each kind of thing
 
 The codebase keeps one list per kind of thing, and other code reads the list. To add a thing, add it to its list.
@@ -151,6 +153,7 @@ Each package under `backend/src/alphapulse/` owns one area. A package's `*_api.p
 | `overview/` | The Overview page's cards: the Nifty 50 index twin, the allowance and the shares as pure functions, and their queries. |
 | `picks/` | The recommendation method, the fund conviction rule, their queries, the ingest of both month files, the monthly plan and its estimated charges, and the Telegram digest. |
 | `suggestions/` | Building suggestions, the data-health findings, the reminders for manual inputs, and the channels. |
+| `alerts/` | The alerts on holdings and Today buys: what each found, the pure rules that raise them, their words, and the channel choices per type. |
 | `rules/` | The rule engine as a pure state machine, its conditions, evidence and live stops. |
 | `holdings/` | Groww's view of the demat, the day change and the valuation. |
 | `positions/` | The position tracker: each Groww holding against its lots, the index, Today's stop line and call, and the tax of selling it. |

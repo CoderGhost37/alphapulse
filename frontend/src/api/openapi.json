@@ -487,12 +487,100 @@
         "title": "AddedOut",
         "type": "object"
       },
+      "AlertChannelsChange": {
+        "additionalProperties": false,
+        "properties": {
+          "alert": {
+            "$ref": "#/components/schemas/AlertType"
+          },
+          "grok_bot": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null leaves it as it is.",
+            "title": "Grok Bot"
+          },
+          "telegram": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null leaves it as it is.",
+            "title": "Telegram"
+          }
+        },
+        "required": [
+          "alert"
+        ],
+        "title": "AlertChannelsChange",
+        "type": "object"
+      },
+      "AlertChannelsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "channels": {
+            "description": "The channels to turn on or off. A type or channel left out is unchanged.",
+            "items": {
+              "$ref": "#/components/schemas/AlertChannelsChange"
+            },
+            "title": "Channels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "title": "AlertChannelsIn",
+        "type": "object"
+      },
+      "AlertChannelsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "alert": {
+            "$ref": "#/components/schemas/AlertType"
+          },
+          "grok_bot": {
+            "title": "Grok Bot",
+            "type": "boolean"
+          },
+          "telegram": {
+            "title": "Telegram",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alert",
+          "telegram",
+          "grok_bot"
+        ],
+        "title": "AlertChannelsOut",
+        "type": "object"
+      },
       "AlertTrigger": {
         "enum": [
           "condition",
           "stop"
         ],
         "title": "AlertTrigger",
+        "type": "string"
+      },
+      "AlertType": {
+        "enum": [
+          "stop_met",
+          "drop_out_risk",
+          "big_move",
+          "buy_blocked"
+        ],
+        "title": "AlertType",
         "type": "string"
       },
       "AllocationMode": {
@@ -1169,6 +1257,92 @@
         "title": "Basis",
         "type": "string"
       },
+      "BigMove": {
+        "additionalProperties": false,
+        "description": "A holding moved far from the previous close during the session. Information, no call.",
+        "properties": {
+          "alert": {
+            "const": "big_move",
+            "default": "big_move",
+            "title": "Alert",
+            "type": "string"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "circuit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "upper",
+                  "lower"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circuit"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previous_close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Close"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "threshold_pct": {
+            "title": "Threshold Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "day",
+          "price",
+          "previous_close",
+          "change_pct",
+          "threshold_pct"
+        ],
+        "title": "BigMove",
+        "type": "object"
+      },
       "BoardGroupOut": {
         "properties": {
           "rows": {
@@ -1507,6 +1681,73 @@
           "tax"
         ],
         "title": "BucketOut",
+        "type": "object"
+      },
+      "BuyBlocked": {
+        "additionalProperties": false,
+        "description": "A top-ranked Today buy that waits because every slot is taken.",
+        "properties": {
+          "alert": {
+            "const": "buy_blocked",
+            "default": "buy_blocked",
+            "title": "Alert",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "string"
+          },
+          "money_needed": {
+            "title": "Money Needed",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "slots": {
+            "title": "Slots",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "trade_date",
+          "rank",
+          "why",
+          "limit",
+          "shares",
+          "money_needed",
+          "slots"
+        ],
+        "title": "BuyBlocked",
         "type": "object"
       },
       "BuyLater": {
@@ -4185,6 +4426,98 @@
           "threshold_percent"
         ],
         "title": "Drawdown",
+        "type": "object"
+      },
+      "DropOutRisk": {
+        "additionalProperties": false,
+        "description": "A holding came near an exit the rank or the pool sets, without reaching it.",
+        "properties": {
+          "alert": {
+            "const": "drop_out_risk",
+            "default": "drop_out_risk",
+            "title": "Alert",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "near_pool_edge": {
+            "title": "Near Pool Edge",
+            "type": "boolean"
+          },
+          "near_rank": {
+            "title": "Near Rank",
+            "type": "boolean"
+          },
+          "pool": {
+            "title": "Pool",
+            "type": "integer"
+          },
+          "prices_session": {
+            "format": "date",
+            "title": "Prices Session",
+            "type": "string"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "sell_rank": {
+            "title": "Sell Rank",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "traded_place": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traded Place"
+          },
+          "watch_rank": {
+            "title": "Watch Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "trade_date",
+          "prices_session",
+          "rank",
+          "sell_rank",
+          "watch_rank",
+          "traded_place",
+          "pool",
+          "near_rank",
+          "near_pool_edge"
+        ],
+        "title": "DropOutRisk",
         "type": "object"
       },
       "EarningsInputsOut": {
@@ -7577,6 +7910,40 @@
             "description": "What to consider doing, in words. Never an order.",
             "title": "Action",
             "type": "string"
+          },
+          "alert": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "big_move": "#/components/schemas/BigMove",
+                    "buy_blocked": "#/components/schemas/BuyBlocked",
+                    "drop_out_risk": "#/components/schemas/DropOutRisk",
+                    "stop_met": "#/components/schemas/StopMet"
+                  },
+                  "propertyName": "alert"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StopMet"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DropOutRisk"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BigMove"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BuyBlocked"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an alert: what it found, with its figures as they were when built. Null when this version cannot read them.",
+            "title": "Alert"
           },
           "created_at": {
             "format": "date-time",
@@ -11891,10 +12258,11 @@
         "type": "object"
       },
       "NotificationChannel": {
-        "description": "Where a suggestion is sent. The plan's Grok Bot channel is not built.",
+        "description": "Where a suggestion is sent.",
         "enum": [
           "in_app",
-          "telegram"
+          "telegram",
+          "grok_bot"
         ],
         "title": "NotificationChannel",
         "type": "string"
@@ -24373,6 +24741,86 @@
         "title": "StockWeighting",
         "type": "string"
       },
+      "StopMet": {
+        "additionalProperties": false,
+        "description": "A holding's trend turned down at the close: Today v2's exit, so the day's calls sell it.",
+        "properties": {
+          "alert": {
+            "const": "stop_met",
+            "default": "stop_met",
+            "title": "Alert",
+            "type": "string"
+          },
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "ema200": {
+            "title": "Ema200",
+            "type": "string"
+          },
+          "ema50": {
+            "title": "Ema50",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "string"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prices_session": {
+            "format": "date",
+            "title": "Prices Session",
+            "type": "string"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "symbol",
+          "name",
+          "trade_date",
+          "prices_session",
+          "close",
+          "ema50",
+          "ema200",
+          "rank",
+          "held",
+          "shares"
+        ],
+        "title": "StopMet",
+        "type": "object"
+      },
       "StoredFileOut": {
         "properties": {
           "name": {
@@ -24714,11 +25162,12 @@
         "type": "object"
       },
       "SuggestionKind": {
-        "description": "What a suggestion was built from: a rule's event, a data-health check such as a failed\njob or an Upstox token near its expiry, or a month of fund holdings ingested.",
+        "description": "What a suggestion was built from: a rule's event, a data-health check such as a failed\njob or an Upstox token near its expiry, a month of fund holdings ingested, or an alert on a\nholding or a Today buy (`alphapulse.alerts`).",
         "enum": [
           "rule",
           "data_health",
-          "fund_picks"
+          "fund_picks",
+          "alert"
         ],
         "title": "SuggestionKind",
         "type": "string"
@@ -38644,6 +39093,76 @@
           }
         },
         "summary": "List Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/alert-channels": {
+      "get": {
+        "description": "Which channels each alert type goes out on besides the Alerts inbox, which takes every\nalert. A type never set goes on every channel.",
+        "operationId": "get_alert_channels_api_suggestions_alert_channels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertChannelsOut"
+                  },
+                  "title": "Response Get Alert Channels Api Suggestions Alert Channels Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Alert Channels",
+        "tags": [
+          "suggestions"
+        ]
+      },
+      "put": {
+        "description": "Turn channels on or off per alert type, audited as `set_alert_channels`. Only what is\nnamed changes, so a page opened before another change does not undo it.",
+        "operationId": "put_alert_channels_api_suggestions_alert_channels_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertChannelsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertChannelsOut"
+                  },
+                  "title": "Response Put Alert Channels Api Suggestions Alert Channels Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Alert Channels",
         "tags": [
           "suggestions"
         ]

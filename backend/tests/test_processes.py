@@ -72,6 +72,7 @@ def test_only_the_worker_mounts_broker_secrets_and_api_keys_and_the_feed_only_up
             "groww_totp_token",
             "groww_totp_secret",
             "telegram_bot_token",
+            "grok_webhook_secret",
         },
         "feed": {"upstox_analytics_token"},
     }

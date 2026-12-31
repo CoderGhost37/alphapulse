@@ -1,14 +1,15 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Every runtime setting, read from environment variables of the same name."""
 
-    model_config = SettingsConfigDict(frozen=True)
+    # An error names the setting at fault and never quotes the values, which may be private.
+    model_config = SettingsConfigDict(frozen=True, hide_input_in_errors=True)
 
     database_url: str
     # Compose mounts the database password as a file so it never sits in an env var.
@@ -48,6 +49,14 @@ class Settings(BaseSettings):
     # Kept as text and read when a message is sent, so a mistyped id fails that message and
     # not the worker.
     telegram_chat_id: str | None = None
+    # Kushagra's Grok Bot routine: the HTTPS webhook alerts are POSTed to, and a file holding
+    # the shared secret each POST is signed with. Only the worker mounts the file. With either
+    # unset, the Grok Bot channel is off.
+    grok_webhook_url: str | None = Field(default=None, repr=False)
+    grok_webhook_secret_file: Path | None = None
+    # Where Kushagra opens the app, such as https://alphapulse.example.ts.net, for the deep link
+    # in a Grok Bot alert. Unset, the alert carries the screen's path only.
+    app_url: str | None = None
     # The mutual fund consensus store (`spikes/mf-consensus`), whose `raw/<amc>/<month>/`
     # folders the reminder for missing AMC portfolio files reads. Unset, there is no reminder.
     mf_consensus_dir: Path | None = None
@@ -72,5 +81,10 @@ class Settings(BaseSettings):
         # An env file or Compose passes an unset variable as an empty string, which would
         # otherwise read as the path "." or fail to parse.
         name = info.field_name or ""
-        optional = name.endswith("_file") or name in ("telegram_chat_id", "mf_consensus_dir")
+        optional = name.endswith("_file") or name in (
+            "telegram_chat_id",
+            "mf_consensus_dir",
+            "grok_webhook_url",
+            "app_url",
+        )
         return None if optional and isinstance(value, str) and not value.strip() else value

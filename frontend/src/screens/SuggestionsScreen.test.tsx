@@ -48,6 +48,69 @@ const RULE: Suggestion = {
   notifications: [...DELIVERED],
 }
 
+const BLOCKED: Suggestion = {
+  ...RULE,
+  id: 13,
+  kind: 'alert',
+  headline: 'TRENT, a top Today buy, waits for a slot',
+  action: 'Every slot is taken, so Today’s call is to wait.',
+  event: null,
+  alert: {
+    alert: 'buy_blocked',
+    isin: 'INE849A01020',
+    symbol: 'TRENT',
+    name: 'Trent',
+    trade_date: '2026-12-31',
+    rank: 2,
+    why: 'book_full',
+    limit: '5010.50',
+    shares: 9,
+    money_needed: '45159.03',
+    slots: 12,
+  },
+  notifications: [
+    ...DELIVERED,
+    { channel: 'grok_bot', status: 'failed', attempted_at: '2026-12-31T16:00:00+05:30', delivered_at: null, detail: 'Grok Bot answered HTTP 503' },
+  ],
+}
+
+const MOVE: Suggestion = {
+  ...BLOCKED,
+  id: 14,
+  headline: 'TATASTEEL is down sharply today',
+  alert: {
+    alert: 'big_move',
+    isin: 'INE081A01020',
+    symbol: 'TATASTEEL',
+    name: 'Tata Steel',
+    day: '2026-12-31',
+    price: '138.00',
+    previous_close: '150.00',
+    change_pct: '-8.00',
+    threshold_pct: '8',
+    circuit: null,
+  },
+  notifications: [...DELIVERED],
+}
+
+const CIRCUIT: Suggestion = {
+  ...MOVE,
+  id: 15,
+  headline: 'TATASTEEL hit its upper circuit',
+  alert: {
+    alert: 'big_move',
+    isin: 'INE081A01020',
+    symbol: 'TATASTEEL',
+    name: 'Tata Steel',
+    day: '2026-12-31',
+    price: '165.00',
+    previous_close: null,
+    change_pct: null,
+    threshold_pct: '8',
+    circuit: 'upper',
+  },
+}
+
 const JOB: Suggestion = {
   ...RULE,
   id: 12,
@@ -235,6 +298,30 @@ describe('Alerts', () => {
     expect(
       rule.getByText('Not delivered on Telegram, last tried 18 Nov 2026, 17:45 IST: Telegram answered HTTP 403: Forbidden: bot was blocked by the user'),
     ).toBeInTheDocument()
+  })
+
+  it('shows an alert with its figures and which channel did not take it', async () => {
+    const { reads } = stubApi([RULE, BLOCKED, MOVE, CIRCUIT])
+    const user = userEvent.setup()
+    renderApp('/alerts')
+    const list = within(await screen.findByRole('list', { name: 'Alerts' }))
+    const blocked = within(list.getByRole('listitem', { name: 'TRENT, a top Today buy, waits for a slot' }))
+    expect(blocked.getByText('₹45,159.03')).toBeInTheDocument()
+    expect(blocked.getByText('9 shares at the ₹5,010.50 limit')).toBeInTheDocument()
+    expect(blocked.getByText('All 12 taken')).toBeInTheDocument()
+    expect(blocked.getByText('Not delivered to Grok Bot, last tried 31 Dec 2026, 16:00 IST: Grok Bot answered HTTP 503')).toBeInTheDocument()
+
+    const move = within(list.getByRole('listitem', { name: 'TATASTEEL is down sharply today' }))
+    expect(move.getByText('From the previous close of ₹150.00')).toBeInTheDocument()
+    expect(move.getByText(/8\.00%/)).toHaveTextContent(/^Down/)
+
+    const circuit = within(list.getByRole('listitem', { name: 'TATASTEEL hit its upper circuit' }))
+    expect(circuit.getByText('From the previous close')).toBeInTheDocument()
+    expect(circuit.getByText('Not known')).toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Holdings and buys' }))
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: '9x21 down fired for HDFCBANK' })).not.toBeInTheDocument())
+    expect(reads.at(-1)?.get('kind')).toBe('alert')
   })
 
   it('lists each suggestion with its action, rule, numbers and delivery', async () => {

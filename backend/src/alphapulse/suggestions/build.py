@@ -15,6 +15,8 @@ every channel. Each suggestion's `key` names its source, so building again adds 
   again after the system closed its reminder brings a new one, keyed with `:2`, `:3` and on,
   while one Kushagra closed himself stays closed. A live reminder takes the latest terms and
   dispute.
+- `alert:<type>:<IST day>:<ISIN>`: an alert on a holding or a Today buy (`alphapulse.alerts`),
+  one per type, day and stock.
 - `fund_picks:<month>:<file>:v<wording>`: the current month of fund holdings, by the first 12
   hex digits of its file's SHA-256 and `picks.message.DIGEST_WORDING`, once Groww has synced
   within `PICKS_SYNC_DAYS`. A newer file, month or wording closes the live digest, so the inbox
@@ -36,6 +38,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
+from alphapulse.alerts import build as alerts
 from alphapulse.clock import IST
 from alphapulse.holdings.broker import broker_book
 from alphapulse.jobs.job import Job, JobContext
@@ -56,7 +59,7 @@ from alphapulse.picks import message, read
 from alphapulse.picks.digest import digest
 from alphapulse.settings import Settings
 from alphapulse.suggestions import inputs
-from alphapulse.suggestions.channels import deliver, notify
+from alphapulse.suggestions.channels import deliver, deliver_grok, notify
 from alphapulse.suggestions.health import ActionPending, InputDue, JobFailed, LoginExpiring
 from alphapulse.suggestions.store import (
     ACTION_PREFIX,
@@ -375,6 +378,7 @@ def build(
         + _inputs_due(session, now, amc_store)
         + _actions_pending(session, now)
         + _fund_picks(session, now)
+        + alerts.from_day(session, now)
     )
 
 
@@ -388,4 +392,8 @@ def build_suggestions(context: JobContext) -> int:
     with Session(context.engine) as session:
         added = build(session, context.started_at, JOBS, amc_store=settings.mf_consensus_dir)
         session.commit()
-        return added + deliver(session, settings, context.started_at)
+        return (
+            added
+            + deliver(session, settings, context.started_at)
+            + deliver_grok(session, settings, context.started_at)
+        )

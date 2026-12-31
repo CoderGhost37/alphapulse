@@ -2245,6 +2245,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/suggestions/alert-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Alert Channels
+         * @description Which channels each alert type goes out on besides the Alerts inbox, which takes every
+         *     alert. A type never set goes on every channel.
+         */
+        get: operations["get_alert_channels_api_suggestions_alert_channels_get"];
+        /**
+         * Put Alert Channels
+         * @description Turn channels on or off per alert type, audited as `set_alert_channels`. Only what is
+         *     named changes, so a page opened before another change does not undo it.
+         */
+        put: operations["put_alert_channels_api_suggestions_alert_channels_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/suggestions/{suggestion_id}/act": {
         parameters: {
             query?: never;
@@ -3217,11 +3243,46 @@ export interface components {
             /** @description added: a new document. already_in_library: these exact bytes were already there, under any name. Nothing was written and the details sent were ignored. */
             outcome: components["schemas"]["AddOutcome"];
         };
+        /** AlertChannelsChange */
+        AlertChannelsChange: {
+            alert: components["schemas"]["AlertType"];
+            /**
+             * Grok Bot
+             * @description Null leaves it as it is.
+             */
+            grok_bot?: boolean | null;
+            /**
+             * Telegram
+             * @description Null leaves it as it is.
+             */
+            telegram?: boolean | null;
+        };
+        /** AlertChannelsIn */
+        AlertChannelsIn: {
+            /**
+             * Channels
+             * @description The channels to turn on or off. A type or channel left out is unchanged.
+             */
+            channels: components["schemas"]["AlertChannelsChange"][];
+        };
+        /** AlertChannelsOut */
+        AlertChannelsOut: {
+            alert: components["schemas"]["AlertType"];
+            /** Grok Bot */
+            grok_bot: boolean;
+            /** Telegram */
+            telegram: boolean;
+        };
         /**
          * AlertTrigger
          * @enum {string}
          */
         AlertTrigger: "condition" | "stop";
+        /**
+         * AlertType
+         * @enum {string}
+         */
+        AlertType: "stop_met" | "drop_out_risk" | "big_move" | "buy_blocked";
         /**
          * AllocationMode
          * @enum {string}
@@ -3530,6 +3591,38 @@ export interface components {
          * @enum {string}
          */
         Basis: "live" | "last_trade" | "close";
+        /**
+         * BigMove
+         * @description A holding moved far from the previous close during the session. Information, no call.
+         */
+        BigMove: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            alert: "big_move";
+            /** Change Pct */
+            change_pct: string | null;
+            /** Circuit */
+            circuit?: ("upper" | "lower") | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Previous Close */
+            previous_close: string | null;
+            /** Price */
+            price: string;
+            /** Symbol */
+            symbol: string;
+            /** Threshold Pct */
+            threshold_pct: string;
+        };
         /** BoardGroupOut */
         BoardGroupOut: {
             /** Rows */
@@ -3684,6 +3777,40 @@ export interface components {
              * @description The net gain, never below 0, less the exemption used.
              */
             taxable: string;
+        };
+        /**
+         * BuyBlocked
+         * @description A top-ranked Today buy that waits because every slot is taken.
+         */
+        BuyBlocked: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            alert: "buy_blocked";
+            /** Isin */
+            isin: string;
+            /** Limit */
+            limit: string;
+            /** Money Needed */
+            money_needed: string;
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: number;
+            /** Shares */
+            shares: number;
+            /** Slots */
+            slots: number;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /** Why */
+            why: string;
         };
         /**
          * BuyLater
@@ -4785,6 +4912,47 @@ export interface components {
             lookback_sessions: number;
             /** Below the peak, percent */
             threshold_percent: number | string;
+        };
+        /**
+         * DropOutRisk
+         * @description A holding came near an exit the rank or the pool sets, without reaching it.
+         */
+        DropOutRisk: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            alert: "drop_out_risk";
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Near Pool Edge */
+            near_pool_edge: boolean;
+            /** Near Rank */
+            near_rank: boolean;
+            /** Pool */
+            pool: number;
+            /**
+             * Prices Session
+             * Format: date
+             */
+            prices_session: string;
+            /** Rank */
+            rank: number | null;
+            /** Sell Rank */
+            sell_rank: number;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /** Traded Place */
+            traded_place: number | null;
+            /** Watch Rank */
+            watch_rank: number;
         };
         /** EarningsInputsOut */
         EarningsInputsOut: {
@@ -6165,6 +6333,11 @@ export interface components {
              * @description What to consider doing, in words. Never an order.
              */
             action: string;
+            /**
+             * Alert
+             * @description For an alert: what it found, with its figures as they were when built. Null when this version cannot read them.
+             */
+            alert?: (components["schemas"]["StopMet"] | components["schemas"]["DropOutRisk"] | components["schemas"]["BigMove"] | components["schemas"]["BuyBlocked"]) | null;
             /**
              * Created At
              * Format: date-time
@@ -7879,10 +8052,10 @@ export interface components {
         };
         /**
          * NotificationChannel
-         * @description Where a suggestion is sent. The plan's Grok Bot channel is not built.
+         * @description Where a suggestion is sent.
          * @enum {string}
          */
-        NotificationChannel: "in_app" | "telegram";
+        NotificationChannel: "in_app" | "telegram" | "grok_bot";
         /** NotificationOut */
         NotificationOut: {
             /**
@@ -13028,6 +13201,45 @@ export interface components {
          * @enum {string}
          */
         StockWeighting: "equal" | "score";
+        /**
+         * StopMet
+         * @description A holding's trend turned down at the close: Today v2's exit, so the day's calls sell it.
+         */
+        StopMet: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            alert: "stop_met";
+            /** Close */
+            close: string;
+            /** Ema200 */
+            ema200: string;
+            /** Ema50 */
+            ema50: string;
+            /** Held */
+            held: string;
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /**
+             * Prices Session
+             * Format: date
+             */
+            prices_session: string;
+            /** Rank */
+            rank: number | null;
+            /** Shares */
+            shares: number;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+        };
         /** StoredFileOut */
         StoredFileOut: {
             /**
@@ -13173,10 +13385,11 @@ export interface components {
         /**
          * SuggestionKind
          * @description What a suggestion was built from: a rule's event, a data-health check such as a failed
-         *     job or an Upstox token near its expiry, or a month of fund holdings ingested.
+         *     job or an Upstox token near its expiry, a month of fund holdings ingested, or an alert on a
+         *     holding or a Today buy (`alphapulse.alerts`).
          * @enum {string}
          */
-        SuggestionKind: "rule" | "data_health" | "fund_picks";
+        SuggestionKind: "rule" | "data_health" | "fund_picks" | "alert";
         /** SuggestionOut */
         SuggestionOut: {
             /** Reason */
@@ -20874,6 +21087,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alert_channels_api_suggestions_alert_channels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannelsOut"][];
+                };
+            };
+        };
+    };
+    put_alert_channels_api_suggestions_alert_channels_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertChannelsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannelsOut"][];
                 };
             };
             /** @description Validation Error */

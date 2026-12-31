@@ -99,6 +99,9 @@ class Body:
     hedge: tuple[Hedge, ...]
     # Groww's count of every holding the day was built from, by instrument id.
     counts: dict[int, Decimal]
+    # Each held stock in the pool, by ISIN: its place by traded value, 1 the most traded, out
+    # of `pool`. Context for the drop-out alert only; empty in days built before 31 Dec 2026.
+    traded: dict[str, int] = field(default_factory=dict)
 
 
 _BODY = TypeAdapter(Body)
@@ -423,6 +426,17 @@ def _syncs(
     return [(d, *days[d]) for d in sorted(days)]
 
 
+def stored_on(session: Session, trade_date: date) -> Stored | None:
+    """The day stored for `trade_date`, as it was built."""
+    row = session.scalars(select(DailyDay).where(DailyDay.trade_date == trade_date)).first()
+    return None if row is None else _stored(row)
+
+
+def previous(session: Session, before: date) -> Stored | None:
+    """The newest day stored before `before`."""
+    return _previous(session, before)
+
+
 def _previous(session: Session, before: date) -> Stored | None:
     row = session.scalars(
         select(DailyDay)
@@ -540,11 +554,14 @@ def build(session: Session, now: datetime) -> Built | DayWaiting:
     inputs = _inputs(session, calendar, broker, book, ranked, prices_session, today)
     market = _market(session, prices_session, ranked.breadth)
     day = rule.day(today, prices_session, inputs, freed, market)
+    held = {h.isin for h in book.stocks}
     body = Body(
         day,
         len(ranked.board.standings),
         _hedge(session, broker, prices_session),
         _counts(broker),
+        # The board keeps its pool in order of traded value.
+        {s.isin: place for place, s in enumerate(ranked.board.standings, 1) if s.isin in held},
     )
     row = DailyDay(
         trade_date=today,

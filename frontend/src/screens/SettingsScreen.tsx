@@ -1,6 +1,7 @@
 import { Page } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { PortfolioOnly } from '../shell/PortfolioGate'
+import { AlertChannelsCard } from './AlertChannelsCard'
 import { EtfsCard } from './EtfsCard'
 import { ExitLoadsCard } from './ExitLoadsCard'
 import { PortfolioLockCard } from './PortfolioLockCard'
@@ -13,7 +14,7 @@ export function SettingsScreen() {
     <Page>
       <PageHeader
         title="Settings"
-        description="Your tax profile, the tax rules the app uses, each fund's tax class, the exit loads you entered and the gold and silver ETFs you track."
+        description="Your tax profile, the tax rules the app uses, each fund's tax class, the exit loads you entered, the gold and silver ETFs you track and where each alert is sent."
       />
       <PortfolioLockCard />
       <PortfolioOnly>
@@ -25,6 +26,9 @@ export function SettingsScreen() {
         <ExitLoadsCard />
       </PortfolioOnly>
       <EtfsCard />
+      <PortfolioOnly>
+        <AlertChannelsCard />
+      </PortfolioOnly>
     </Page>
   )
 }

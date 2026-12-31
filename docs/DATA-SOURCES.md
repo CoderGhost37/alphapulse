@@ -16,7 +16,7 @@ The job names are the keys of `JOBS` in `backend/src/alphapulse/jobs/registry.py
 | | News headings, summaries and links. Never the article. | `news_upstox` | `backend/src/alphapulse/news/jobs.py`, `backend/src/alphapulse/upstox/news.py` |
 | | The token's expiry, with one market status read. | `upstox_token_check` | `backend/src/alphapulse/upstox/token_check.py` |
 | | The day's upper and lower circuit limits of the followed names, from the full quote route (`/v2/market-quote/quotes`): one request for all of them, counted, and at most 25 a trading day. | The `feed` process. | `backend/src/alphapulse/circuits.py`, `backend/src/alphapulse/upstox/client.py` |
-| Upstox market data socket | Live quotes of the followed names, and closed minute candles of watchlist names. | The `feed` process. | `backend/src/alphapulse/upstox/market_feed.py` |
+| Upstox market data socket | Live quotes of the followed names, and closed minute candles of watchlist names. The `live_alerts` job reads the quotes the feed stored in Redis and asks Upstox for nothing. | The `feed` process. | `backend/src/alphapulse/upstox/market_feed.py` |
 | Groww API | The demat's holdings. The app sends Groww its login and its holdings read, and nothing else. | `groww_holdings` | `backend/src/alphapulse/groww/sync.py`, `backend/src/alphapulse/groww/client.py` |
 | AMFI | `NAVAll.txt`, with every scheme and NAV. | `amfi_nav` | `backend/src/alphapulse/amfi/nav_job.py` |
 | | The scheme-wise TER workbook. On only where `AMFI_TER_ENABLED` is set. | `amfi_ter` | `backend/src/alphapulse/amfi/ter_job.py` |
@@ -49,6 +49,7 @@ The job names are the keys of `JOBS` in `backend/src/alphapulse/jobs/registry.py
 |---|---|---|
 | OpenAI | The text of a document that Kushagra marked as safe to send, under a monthly cap that Kushagra sets, US$10 by default. | `backend/src/alphapulse/extraction/openai_client.py` |
 | Telegram | A short copy of each suggestion that `wants_telegram` picks. The messages name holdings. | `backend/src/alphapulse/telegram.py` |
+| Grok Bot, Kushagra's routine | Each alert he left on for it, as signed JSON with the stock, its figures and a link to the app. The posts name holdings and his money. Only the URL he sets in `worker.env` receives them. | `backend/src/alphapulse/grok.py` |
 
 ## Not sources
 
