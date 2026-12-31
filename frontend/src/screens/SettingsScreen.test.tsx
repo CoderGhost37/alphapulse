@@ -453,6 +453,16 @@ describe('Settings parts not built', () => {
 })
 
 describe('Settings alert channels', () => {
+  it('shows the choices as saved when another tab changed one meanwhile', async () => {
+    fakeApi({
+      'PUT /api/suggestions/alert-channels': () => json(CHANNELS.map((row) => (row.alert === 'big_move' ? { ...row, telegram: false, grok_bot: false } : row))),
+    })
+    renderApp('/settings')
+    const channels = await card('Alert channels')
+    await userEvent.click(await channels.findByRole('checkbox', { name: /^Telegram: Big move/ }))
+    await waitFor(() => expect(channels.getByRole('checkbox', { name: /^Grok Bot: Big move/ })).not.toBeChecked())
+  })
+
   it('turns one channel off for one alert type', async () => {
     let body: unknown
     fakeApi({
@@ -469,7 +479,7 @@ describe('Settings alert channels', () => {
     await userEvent.click(box)
 
     await waitFor(() => expect(channels.getByRole('checkbox', { name: /^Telegram: Big move/ })).not.toBeChecked())
-    expect(body).toEqual({ channels: [{ alert: 'big_move', telegram: false, grok_bot: true }] })
+    expect(body).toEqual({ channels: [{ alert: 'big_move', telegram: false }] })
     expect(channels.getByRole('checkbox', { name: /^Grok Bot: Big move/ })).toBeChecked()
   })
 })

@@ -83,6 +83,7 @@ export function useConfirmAction() {
 }
 
 export type AlertChannels = components['schemas']['AlertChannelsOut']
+type AlertChannelsChange = components['schemas']['AlertChannelsChange']
 export type AlertType = components['schemas']['AlertType']
 
 const ALERT_CHANNELS = [...SUGGESTIONS, 'alert-channels'] as const
@@ -99,10 +100,11 @@ export function useAlertChannels() {
   })
 }
 
+/** Saves only the channels named, so a page opened before another change does not undo it. */
 export function useSetAlertChannels() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (row: AlertChannels) => {
+    mutationFn: async (row: AlertChannelsChange) => {
       const { data, error, response } = await api.PUT('/api/suggestions/alert-channels', { body: { channels: [row] } })
       if (error || !response.ok) throw refusal(error, 'The alert channels could not be saved.')
       return data

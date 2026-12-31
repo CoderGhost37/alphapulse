@@ -3,15 +3,16 @@ snooze, dismiss, mark that he acted on it himself, or confirm the split or bonus
 pending.
 """
 
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import case, func, select
 
 from alphapulse.alerts.detail import ALERT, Alert, AlertType
-from alphapulse.alerts.prefs import CHOOSABLE, channel_prefs, set_channel_prefs
+from alphapulse.alerts.prefs import change_channel_prefs, channel_prefs
 from alphapulse.http_body import problems
 from alphapulse.ledger import actions, transactions
 from alphapulse.ledger_api import guard
@@ -35,6 +36,8 @@ from alphapulse.suggestions.store import (
     shown_state,
 )
 from alphapulse.system_api import Db, IstDatetime, Now
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
 
@@ -107,7 +110,8 @@ class InboxSuggestionOut(BaseModel):
     )
     alert: Alert | None = Field(
         default=None,
-        description="For an alert: what it found, with its figures as they were when built.",
+        description="For an alert: what it found, with its figures as they were when built. "
+        "Null when this version cannot read them.",
     )
     notifications: list[NotificationOut]
 
@@ -173,14 +177,20 @@ def _outs(db: Db, rows: list[Suggestion], now: datetime) -> list[InboxSuggestion
         health = None
         picks = None
         alert = None
-        if row.kind is SuggestionKind.FUND_PICKS:
-            picks = MESSAGE.validate_python(row.detail)
-        elif row.kind is SuggestionKind.ALERT:
-            alert = ALERT.validate_python(row.detail)
-        elif row.detail is not None:
-            detail = HEALTH.validate_python(row.detail)
-            out = OUTS[type(detail)]
-            health = out.model_validate(detail.model_dump())
+        try:
+            if row.kind is SuggestionKind.FUND_PICKS:
+                picks = MESSAGE.validate_python(row.detail)
+            elif row.kind is SuggestionKind.ALERT:
+                alert = ALERT.validate_python(row.detail)
+            elif row.detail is not None:
+                detail = HEALTH.validate_python(row.detail)
+                out = OUTS[type(detail)]
+                health = out.model_validate(detail.model_dump())
+        except ValidationError:
+            # Such as one a later version wrote. Its headline and action still show, and the
+            # rest of the inbox with it. The error would quote his figures, so only the id is
+            # logged.
+            log.warning("a suggestion's detail cannot be read", extra={"suggestion_id": row.id})
         found.append(
             InboxSuggestionOut(
                 id=row.id,
@@ -327,11 +337,19 @@ class AlertChannelsOut(BaseModel):
     grok_bot: bool
 
 
+class AlertChannelsChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    alert: AlertType
+    telegram: bool | None = Field(default=None, description="Null leaves it as it is.")
+    grok_bot: bool | None = Field(default=None, description="Null leaves it as it is.")
+
+
 class AlertChannelsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    channels: list[AlertChannelsOut] = Field(
-        description="Each alert type's channels besides the inbox. A type left out is unchanged."
+    channels: list[AlertChannelsChange] = Field(
+        description="The channels to turn on or off. A type or channel left out is unchanged."
     )
 
 
@@ -357,14 +375,16 @@ def get_alert_channels(db: Db) -> list[AlertChannelsOut]:
 
 @router.put("/alert-channels")
 def put_alert_channels(body: AlertChannelsIn, db: Db, now: Now) -> list[AlertChannelsOut]:
-    """Choose the channels of each alert type, audited as `set_alert_channels`."""
-    prefs = dict(channel_prefs(db))
+    """Turn channels on or off per alert type, audited as `set_alert_channels`. Only what is
+    named changes, so a page opened before another change does not undo it.
+    """
+    changes: dict[AlertType, dict[NotificationChannel, bool]] = {}
     for row in body.channels:
-        chosen = {
+        named = {
             NotificationChannel.TELEGRAM: row.telegram,
             NotificationChannel.GROK_BOT: row.grok_bot,
         }
-        prefs[row.alert] = frozenset(c for c in CHOOSABLE if chosen[c])
-    set_channel_prefs(db, prefs, now=now)
+        changes.setdefault(row.alert, {}).update({c: v for c, v in named.items() if v is not None})
+    change_channel_prefs(db, changes, now=now)
     db.commit()
     return _channels_out(db)

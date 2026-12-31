@@ -172,5 +172,5 @@ def live_alerts(context: JobContext) -> int:
         return (
             added
             + deliver(session, settings, context.started_at)
-            + deliver_grok(session, settings, context.started_at)
+            + deliver_grok(session, settings, context.started_at, digests=False)
         )

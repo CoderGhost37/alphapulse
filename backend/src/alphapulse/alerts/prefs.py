@@ -2,10 +2,12 @@
 Kushagra sets them in Settings; until he does, every alert goes on every channel set up.
 """
 
+import hashlib
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -16,6 +18,9 @@ from alphapulse.models.enums import NotificationChannel
 SETTINGS_KEY = "alert_channels"
 # The inbox is where an alert is written, so it cannot be turned off.
 CHOOSABLE = (NotificationChannel.TELEGRAM, NotificationChannel.GROK_BOT)
+_LOCK_KEY = int.from_bytes(
+    hashlib.blake2b(b"alphapulse.alert_channels", digest_size=8).digest(), "big", signed=True
+)
 
 Prefs = Mapping[AlertType, frozenset[NotificationChannel]]
 DEFAULT: Prefs = {t: frozenset(CHOOSABLE) for t in AlertType}
@@ -35,6 +40,23 @@ def channel_prefs(session: Session, *, fresh: bool = False) -> Prefs:
         t: frozenset(c for c in CHOOSABLE if stored.get(t.value, {}).get(c.value, True) is True)
         for t in AlertType
     }
+
+
+def change_channel_prefs(
+    session: Session,
+    changes: Mapping[AlertType, Mapping[NotificationChannel, bool]],
+    *,
+    now: datetime,
+) -> None:
+    """Turn only the named channels on or off, in the caller's transaction, over the choices as
+    they are now. Two changes at once each keep the other's.
+    """
+    session.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
+    prefs = dict(channel_prefs(session, fresh=True))
+    for alert, channels in changes.items():
+        on = {c for c in CHOOSABLE if channels.get(c, c in prefs[alert])}
+        prefs[alert] = frozenset(on)
+    set_channel_prefs(session, prefs, now=now)
 
 
 def set_channel_prefs(session: Session, prefs: Prefs, *, now: datetime) -> None:

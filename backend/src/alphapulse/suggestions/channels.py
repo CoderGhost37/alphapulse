@@ -26,7 +26,7 @@ from alphapulse.alerts import words
 from alphapulse.alerts.detail import ALERT, URGENT, Alert, AlertType, BigMove, alert_type
 from alphapulse.alerts.prefs import Prefs, channel_prefs
 from alphapulse.clock import IST, Clock, utc_now
-from alphapulse.grok import GrokError
+from alphapulse.grok import GrokError, Post
 from alphapulse.models import Notification, Suggestion
 from alphapulse.models.enums import (
     NotificationChannel,
@@ -53,6 +53,8 @@ WHERE = "Open Alerts in AlphaPulse for the detail."
 # How long after it was due an alert is still sent to Grok Bot.
 GROK_WINDOW = timedelta(hours=24)
 GROK_BATCH = 10
+# What the inbox says of an alert whose channel he turned off between two tries of it.
+TURNED_OFF = "Turned off for this alert before Grok Bot took it"
 NEVER = datetime.min.replace(tzinfo=UTC)
 # Half an hour after the close, when no order of the day can go in any more.
 DIGEST_AT = time(16, 0)
@@ -202,26 +204,32 @@ def _pending(session: Session, now: datetime, prefs: Prefs) -> list[Suggestion]:
     return [s for s in found if wants_telegram(s, prefs)][:TELEGRAM_BATCH]
 
 
-def _claim(session: Session, suggestion: Suggestion, channel: NotificationChannel) -> bool:
+def _wanted(session: Session, suggestion: Suggestion, channel: NotificationChannel) -> bool:
+    """Whether he wants the suggestion on `channel`, by his choices as they are now."""
+    prefs = channel_prefs(session, fresh=True)
+    if channel is NotificationChannel.TELEGRAM:
+        return wants_telegram(suggestion, prefs)
+    return _chosen(suggestion, prefs, channel)
+
+
+def _claim(
+    session: Session, suggestion: Suggestion, channel: NotificationChannel, *, wait: bool = False
+) -> bool:
     """Locks the suggestion until its attempt is committed, and says whether it still needs
-    sending on `channel`. Three jobs deliver, so one sending at the same moment skips it, or
-    finds it sent once the lock is free. A run can take minutes, so whether it is still open and
-    still wanted there is read again now, not as the run began.
+    sending on `channel`. Two jobs deliver, so one sending at the same moment skips it, or
+    finds it sent once the lock is free. With `wait` it waits for the lock
+    instead. A run can take minutes, so whether it is still open and still wanted there is read
+    again now, not as the run began.
     """
     locked = session.scalar(
         select(Suggestion)
         .where(Suggestion.id == suggestion.id, Suggestion.state == SuggestionState.OPEN)
-        .with_for_update(skip_locked=True)
+        .with_for_update(skip_locked=not wait)
         .execution_options(populate_existing=True)
     )
     if locked is None:
         return False
-    prefs = channel_prefs(session, fresh=True)
-    if channel is NotificationChannel.TELEGRAM:
-        wanted = wants_telegram(locked, prefs)
-    else:
-        wanted = _chosen(locked, prefs, channel)
-    if not wanted:
+    if not _wanted(session, locked, channel):
         return False
     sent = session.scalar(
         select(Notification.id).where(
@@ -382,11 +390,14 @@ def deliver_grok(
     transport: httpx2.BaseTransport | None = None,
     clock: Clock = utc_now,
     sleep: Callable[[float], None] | None = None,
+    digests: bool = True,
 ) -> int:
     """Sends Grok Bot each urgent alert on its own and, from `DIGEST_AT` IST, the rest in one
     digest, committing each attempt as it is recorded so a later failure sends nothing twice.
     Goes on past a body the routine refused, and stops at any other failure, which the rest
-    would meet too, leaving them for the next run. Returns the alerts it tried.
+    would meet too, leaving them for the next run. His choices are read again before every try,
+    so an alert he turned off during a pause is not sent. Only the `suggestions` job sends
+    digests, so two jobs never share one out. Returns the alerts it tried.
     """
     unusable: str | None = None
     try:
@@ -396,6 +407,8 @@ def deliver_grok(
     if webhook is None and unusable is None:
         return 0
     urgent, digest = _grok_pending(session, now, channel_prefs(session))
+    if not digests:
+        digest = []
     if not urgent and not digest:
         return 0
     if webhook is None:
@@ -410,18 +423,34 @@ def deliver_grok(
     tried = 0
     with grok.open_grok(webhook, clock, transport, sleep) as bot:
         for kind, items in batches:
-            claimed = [(s, a) for s, a in items if _claim(session, s, NotificationChannel.GROK_BOT)]
+            # The other job may hold one of a digest's alerts to send it on Telegram. Waiting
+            # for it keeps the digest whole, and that job never waits for a lock in turn.
+            claimed = [
+                (s, a)
+                for s, a in items
+                if _claim(session, s, NotificationChannel.GROK_BOT, wait=kind == "digest")
+            ]
             if not claimed:
                 continue
             tried += len(claimed)
-            # The same id on every retry of the same alerts, so the routine can drop a repeat.
-            delivery = (
-                f"alert-{claimed[0][0].id}"
-                if kind == "urgent"
-                else _digest_id(now, [s.id for s, _ in claimed])
-            )
+            delivery = ""
+
+            def post(
+                kind: str = kind, claimed: list[tuple[Suggestion, Alert]] = claimed
+            ) -> Post | None:
+                nonlocal delivery
+                for item in list(claimed):
+                    if not _wanted(session, item[0], NotificationChannel.GROK_BOT):
+                        claimed.remove(item)
+                        _record(session, item[0], NotificationChannel.GROK_BOT, now, TURNED_OFF)
+                if not claimed:
+                    return None
+                ids = [s.id for s, _ in claimed]
+                delivery = f"alert-{ids[0]}" if kind == "urgent" else _digest_id(now, ids)
+                return Post(grok_payload(settings, delivery, kind, claimed, now), delivery)
+
             try:
-                bot.send(grok_payload(settings, delivery, kind, claimed, now), delivery)
+                bot.send(post)
             except GrokError as error:
                 for suggestion, _ in claimed:
                     _record(session, suggestion, NotificationChannel.GROK_BOT, now, str(error))

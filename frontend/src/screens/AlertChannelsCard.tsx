@@ -20,7 +20,7 @@ const CHANNELS: readonly { channel: Channel; label: string }[] = [
 export function AlertChannelsCard() {
   const channels = useAlertChannels()
   const save = useSetAlertChannels()
-  const toggle = (row: AlertChannels, channel: Channel, on: boolean) => save.mutate({ ...row, [channel]: on })
+  const toggle = (row: AlertChannels, channel: Channel, on: boolean) => save.mutate({ alert: row.alert, [channel]: on })
   return (
     <Card
       title="Alert channels"

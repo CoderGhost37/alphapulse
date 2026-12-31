@@ -4,8 +4,10 @@ quotes, then sent to Telegram and Grok Bot as Kushagra chose per alert type.
 
 import json
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +25,12 @@ from test_suggestions import CHAT_ID, TELEGRAM_TOKEN, FakeTelegram
 
 from alphapulse.alerts import build as alerts
 from alphapulse.alerts.detail import AlertType
-from alphapulse.alerts.prefs import channel_prefs, set_channel_prefs
+from alphapulse.alerts.prefs import change_channel_prefs, channel_prefs, set_channel_prefs
 from alphapulse.api import create_app
 from alphapulse.clock import IST
 from alphapulse.daily import rule, store
 from alphapulse.daily.rule import Buy, BuyLater, Facts, Hold, MarketOrder, Sell, Stock
+from alphapulse.jobs.job import JobContext, log_failure
 from alphapulse.jobs.registry import JOBS
 from alphapulse.live import FeedStatus, Quote, Symbol
 from alphapulse.market_calendar import SpecialSession
@@ -397,6 +400,112 @@ def test_grok_bot_turned_off_during_a_run_gets_nothing_more(
     assert len(routine.payloads) == 1
 
 
+def test_an_urgent_alert_turned_off_during_a_pause_is_not_tried_again(
+    clean_ops: Engine, grok_on: Settings
+) -> None:
+    two_stops(clean_ops)
+    routine = FakeRoutine()
+    routine.answer = httpx2.Response(503)
+    with Session(clean_ops) as session:
+        deliver_grok(
+            session,
+            grok_on,
+            at(9, 5),
+            transport=httpx2.MockTransport(routine),
+            clock=lambda: at(9, 5),
+            sleep=lambda _: turn_off(clean_ops, NotificationChannel.GROK_BOT),
+        )
+        failed = session.scalars(
+            select(Notification.detail).where(Notification.channel == NotificationChannel.GROK_BOT)
+        ).all()
+    assert len(routine.payloads) == 1
+    assert failed == ["Turned off for this alert before Grok Bot took it"]
+
+
+def test_a_digest_is_tried_again_without_a_type_turned_off_during_the_pause(
+    clean_ops: Engine, grok_on: Settings
+) -> None:
+    digest_day(clean_ops)
+
+    class Busy(FakeRoutine):
+        def __call__(self, request: httpx2.Request) -> httpx2.Response:
+            self.answer = httpx2.Response(204 if self.payloads else 503)
+            return super().__call__(request)
+
+    def off(_: float) -> None:
+        with Session(clean_ops) as other:
+            change_channel_prefs(
+                other,
+                {AlertType.BUY_BLOCKED: {NotificationChannel.GROK_BOT: False}},
+                now=at(16, 0),
+            )
+            other.commit()
+
+    routine = Busy()
+    with Session(clean_ops) as session:
+        deliver_grok(
+            session,
+            grok_on,
+            at(16, 0),
+            transport=httpx2.MockTransport(routine),
+            clock=lambda: at(16, 0),
+            sleep=off,
+        )
+        assert grok_status(session) == {
+            "drop_out_risk": NotificationStatus.DELIVERED,
+            "buy_blocked": NotificationStatus.FAILED,
+        }
+    sent = [[a["alert_type"] for a in p["alerts"]] for p in routine.payloads]
+    assert sent == [["drop_out_risk", "buy_blocked"], ["drop_out_risk"]]
+    # Not the same alerts, so not the same delivery.
+    assert routine.deliveries[0] != routine.deliveries[1]
+
+
+def digest_day(engine: Engine) -> None:
+    with Session(engine) as session:
+        near, top = instrument(session, 1), instrument(session, 2)
+        blocked = Buy(top, D(0), facts(2), D("1010.00"), BuyLater.BOOK_FULL, D(50_000))
+        store_day(session, TODAY, Hold(near, D(10), facts(55)), blocked)
+        build(session, at(9, 5), JOBS)
+        session.commit()
+
+
+def test_the_live_job_leaves_the_digest_to_the_suggestions_job(
+    clean_ops: Engine, grok_on: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    digest_day(clean_ops)
+    routine = FakeRoutine()
+    send = partial(deliver_grok, transport=httpx2.MockTransport(routine), sleep=lambda _: None)
+    monkeypatch.setattr(alerts, "deliver_grok", send)
+    monkeypatch.setattr(alerts, "Settings", lambda: grok_on)
+    with Session(clean_ops) as session:
+        alerts.live_alerts(JobContext(1, session, at(16, 0), None, log_failure))
+        assert routine.payloads == []
+        assert to_grok(session, grok_on, routine, at(16, 0)) == 2
+    assert len(routine.payloads) == 1
+
+
+def test_a_digest_waits_for_an_alert_the_other_job_is_sending(
+    clean_ops: Engine, grok_on: Settings
+) -> None:
+    digest_day(clean_ops)
+    routine = FakeRoutine()
+
+    def run() -> int:
+        with Session(clean_ops) as session:
+            return to_grok(session, grok_on, routine, at(16, 0))
+
+    with Session(clean_ops) as other, ThreadPoolExecutor(1) as pool:
+        # As the live job holds it while Telegram answers.
+        other.execute(select(Suggestion).order_by(Suggestion.id).limit(1).with_for_update())
+        digest = pool.submit(run)
+        done, _ = wait([digest], timeout=0.5)
+        assert not done and routine.payloads == []
+        other.commit()
+        assert digest.result(timeout=10) == 2
+    assert [len(p["alerts"]) for p in routine.payloads] == [2]
+
+
 def telegram_on(tmp_path: Path) -> Settings:
     token = tmp_path / "telegram_bot_token"
     token.write_text(TELEGRAM_TOKEN)
@@ -636,3 +745,37 @@ def test_channels_are_chosen_per_alert_type_and_audited(client: TestClient) -> N
     by_type = {row["alert"]: row for row in response.json()}
     assert by_type["big_move"] == {"alert": "big_move", "telegram": False, "grok_bot": True}
     assert by_type["stop_met"]["telegram"] is True
+
+
+def test_a_stale_page_changes_only_the_channel_it_names(client: TestClient) -> None:
+    def put(change: dict[str, object]) -> dict[str, object]:
+        response = client.put("/api/suggestions/alert-channels", json={"channels": [change]})
+        assert response.status_code == 200, response.text
+        (row,) = [r for r in response.json() if r["alert"] == "big_move"]
+        return dict(row)
+
+    put({"alert": "big_move", "grok_bot": False})
+    # Another tab, opened before that, still shows Grok Bot on and turns Telegram off.
+    row = put({"alert": "big_move", "telegram": False})
+    assert row == {"alert": "big_move", "telegram": False, "grok_bot": False}
+
+
+def test_an_alert_this_version_cannot_read_still_shows_its_words(
+    client: TestClient, clean_ops: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    with Session(clean_ops) as session:
+        stock = instrument(session, 2)
+        held(session, stock)
+        assert big_moves(session, at(11, 1), {Symbol("isin", stock.isin): quote("90")}) == 1
+        newest = alert_rows(session)[-1]
+        assert newest.detail is not None
+        newest.detail = {**newest.detail, "from_a_later_version": "secret-figure"}
+        session.commit()
+
+    response = client.get("/api/suggestions", params={"kind": "alert"})
+    assert response.status_code == 200, response.text
+    unread, read = response.json()["suggestions"]
+    assert (unread["headline"], unread["alert"]) == ("S2 is down sharply today", None)
+    assert unread["action"].startswith("Information only")
+    assert read["alert"]["alert"] == "drop_out_risk"
+    assert "secret-figure" not in caplog.text

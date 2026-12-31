@@ -64,6 +64,13 @@ class GrokError(Exception):
 
 
 @dataclass(frozen=True)
+class Post:
+    payload: Mapping[str, Any] = field(repr=False)
+    # The same on every retry of the same alerts, so the routine can drop a repeat.
+    delivery: str
+
+
+@dataclass(frozen=True)
 class Webhook:
     url: str = field(repr=False)
     secret: bytes = field(repr=False)
@@ -126,22 +133,26 @@ class Grok:
         self._clock = clock
         self._sleep = sleep
 
-    def send(self, payload: Mapping[str, Any], delivery: str) -> None:
-        """POSTs `payload`, signed, trying again after each pause of `BACKOFF_SECONDS` while
-        the routine cannot be reached, answers 429 or a server error. Raises GrokError unless
-        it answers 2xx.
+    def send(self, read: Callable[[], Post | None]) -> None:
+        """POSTs what `read` gives, signed, trying again after each pause of `BACKOFF_SECONDS`
+        while the routine cannot be reached, answers 429 or a server error. `read` is called
+        before every try, so what is no longer wanted there by then is not sent; None stops.
+        Raises GrokError unless the routine answers 2xx.
         """
-        data = body(payload)
-        reason, refused = "", False
+        reason, refused = "Nothing left to send", False
         for pause in (0.0, *BACKOFF_SECONDS):
             if pause:
                 self._sleep(pause)
+            post = read()
+            if post is None:
+                break
+            data = body(post.payload)
             # Signed again each try, so a retry is not refused as a replay of an old timestamp.
             stamp = str(int(self._clock().timestamp()))
             headers = {
                 "Content-Type": "application/json",
                 TIMESTAMP: stamp,
-                DELIVERY: delivery,
+                DELIVERY: post.delivery,
                 SIGNATURE: signature(self._webhook.secret, stamp, data),
             }
             try:

@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
-from alphapulse.grok import BACKOFF_SECONDS, GrokError, Webhook, open_grok, read_webhook
+from alphapulse.grok import BACKOFF_SECONDS, GrokError, Post, Webhook, open_grok, read_webhook
 from alphapulse.settings import Settings
 
 URL = "https://grok.example/hooks/routine-key-0123456789"
@@ -38,7 +38,7 @@ class FakeRoutine:
 def send(routine: FakeRoutine, sleeps: list[float] | None = None) -> None:
     pauses = [] if sleeps is None else sleeps
     with open_grok(WEBHOOK, lambda: NOW, httpx2.MockTransport(routine), pauses.append) as bot:
-        bot.send({"alerts": [{"money_needed": "51234.50"}]}, "alert-7")
+        bot.send(lambda: Post({"alerts": [{"money_needed": "51234.50"}]}, "alert-7"))
 
 
 def test_the_routine_can_check_the_signature_over_the_timestamp_and_body() -> None:
@@ -92,10 +92,10 @@ def test_no_log_line_of_a_send_holds_the_key_in_the_url_or_the_secret(
     assert webhook is not None
     caplog.set_level(logging.DEBUG)
     with open_grok(webhook, lambda: NOW, httpx2.MockTransport(FakeRoutine())) as bot:
-        bot.send({"alerts": []}, "digest-1")
+        bot.send(lambda: Post({"alerts": []}, "digest-1"))
     other = Webhook("https://other.example/hook", SECRET.encode())
     with open_grok(other, lambda: NOW, httpx2.MockTransport(FakeRoutine())) as bot:
-        bot.send({"alerts": []}, "digest-2")
+        bot.send(lambda: Post({"alerts": []}, "digest-2"))
     lines = [record.getMessage() for record in caplog.records]
     # The request line of a URL never read as the webhook shows the logger was listening.
     assert any("other.example" in line for line in lines)
@@ -126,7 +126,7 @@ def test_a_redirect_that_quotes_the_url_puts_no_key_in_a_log(
             pytest.raises(GrokError, match="HTTP 302"),
             open_grok(hook, lambda: NOW) as bot,
         ):
-            bot.send({"alerts": []}, "digest-1")
+            bot.send(lambda: Post({"alerts": []}, "digest-1"))
     core = [r.getMessage() for r in caplog.records if r.name.startswith("httpcore2")]
     assert not any("routine-key" in line for line in core)
 
