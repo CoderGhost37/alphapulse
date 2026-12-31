@@ -21,6 +21,7 @@ from alphapulse.market_calendar import Calendar, SpecialSession
 from alphapulse.models import (
     Account,
     AlertEvent,
+    DailyDay,
     Instrument,
     Lot,
     PriceBar,
@@ -455,6 +456,53 @@ def test_holdings_and_watchlist_names_are_capped_at_50_each(clean_ops: Engine) -
     assert key("INE049W01010") in followed.keys
     assert key("INE050W01010") not in followed.keys
     assert len(followed.keys) == 101
+
+
+def call(session: Session, day: date, isins: list[str]) -> None:
+    """A stored day of Today's calls, with only what the feed reads of them."""
+    calls = [{"verb": "buy", "stock": {"isin": isin}} for isin in isins]
+    session.add(
+        DailyDay(
+            trade_date=day,
+            prices_session=day - timedelta(days=3),
+            built_at=ist(day, 8, 50),
+            groww_synced_at=ist(day, 8, 50),
+            freed_cash=Decimal(0),
+            body={"day": {"calls": calls}},
+        )
+    )
+
+
+def test_the_newest_days_calls_are_followed_and_counted_apart(clean_ops: Engine) -> None:
+    with Session(clean_ops) as session:
+        hold(session, RELIANCE)
+        watch(session, add_instrument(session, HDFCBANK), ist(MONDAY, 8, 0))
+        call(session, MONDAY - timedelta(days=3), ["INE111A01025"])
+        call(session, MONDAY, [RELIANCE, HDFCBANK, INFY])
+        session.commit()
+        followed = load_watch(session)
+
+    assert (followed.held, followed.watched, followed.today, followed.left_out) == (1, 1, 1, 0)
+    assert followed.keys.keys() - INDEX_KEYS == {key(RELIANCE), key(HDFCBANK), key(INFY)}
+    # Minute candles stay for the watchlist.
+    assert followed.intraday_ids.keys() == {key(HDFCBANK)}
+
+
+def test_a_day_built_while_the_socket_is_open_adds_its_stocks(
+    make_rig: Callable[..., Rig],
+) -> None:
+    rig = make_rig(ist(MONDAY, 9, 1))
+    rig.until_phase("live")
+    assert Symbol("isin", INFY) not in rig.prices()
+
+    with Session(rig.engine) as session:
+        call(session, MONDAY, [INFY])
+        session.commit()
+    rig.upstox.prices[key(INFY)] = Tick(1510.4)
+    rig.advance(seconds=31)
+    rig.step_until(lambda: Symbol("isin", INFY) in rig.prices())
+
+    assert rig.status().today == 1
 
 
 def test_a_special_session_moves_the_window_with_its_own_times() -> None:

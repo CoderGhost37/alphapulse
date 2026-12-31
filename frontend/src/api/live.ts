@@ -13,7 +13,7 @@ export type LiveEvent =
 /** A followed name as the feed keys it: a share or ETF by ISIN, an index by its strip code. */
 export type LiveSymbol = `isin:${string}` | `index:${string}`
 
-interface LiveState {
+export interface LiveState {
   quotes: Readonly<Record<string, LiveQuote>>
   /** Null until a snapshot arrives, and again once the stream has failed twice running. */
   feed: Feed | null
@@ -106,6 +106,23 @@ function subscribe(listener: () => void) {
 /** The feed's latest quote for one name, or null when Redis has none. Re-renders only on its own change. */
 export function useLiveQuote(symbol: LiveSymbol): LiveQuote | null {
   return useSyncExternalStore(subscribe, () => state.quotes[symbol] ?? null)
+}
+
+/** Every quote with the feed's state, for a screen that reads many names. Re-renders on each change. */
+export function useLive(): LiveState {
+  return useSyncExternalStore(subscribe, () => state)
+}
+
+/**
+ * Drops what the stream sent and opens a new one. The api decides as a stream opens whether it
+ * may name his holdings, so a lock or an unlock needs a new stream.
+ */
+export function restartLive() {
+  if (listeners.size === 0) return
+  disconnect()
+  failures = 0
+  publish(EMPTY)
+  connect()
 }
 
 /** The feed's state as of the stream's latest word, or null when it is unknown. */

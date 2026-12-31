@@ -97,7 +97,9 @@ def _quotes_out(
 
 
 def _what_tiles_show(feed: FeedOut) -> object:
-    return feed.health, feed.detail, feed.next_at
+    # Today says a buy can go in only while NSE is open, so the open and the close are told too.
+    nse = None if feed.status is None else feed.status.nse
+    return feed.health, feed.detail, feed.next_at, nse
 
 
 async def _stream_slot(request: Request) -> AsyncIterator[None]:

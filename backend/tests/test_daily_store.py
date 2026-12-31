@@ -183,6 +183,9 @@ def test_the_job_builds_the_day_once_and_never_again(
     assert sales and all(isinstance(c.order, MarketOrder) for c in sales)
     # No money is freed on the first day, and buys are placed all the same.
     assert any(isinstance(c, Buy) and isinstance(c.order, LimitOrder) for c in calls)
+    # The feed follows these, read straight from the stored body.
+    with Session(clean_ops) as session:
+        assert store.called_isins(session) == [c.stock.isin for c in calls]
     assert day.kept is not None and day.kept <= rule.SLOTS
     assert day.market is not None and rule.regime(day.market) in {Regime.GREEN, Regime.AMBER}
     assert day.market.breadth is not None

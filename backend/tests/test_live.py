@@ -36,6 +36,7 @@ def status(**changes: object) -> FeedStatus:
         "indices": 6,
         "held": 1,
         "watched": 2,
+        "today": 0,
         "left_out": 0,
         "nse": SegmentStatus.CLOSING_END,
         "last_frame_at": None,

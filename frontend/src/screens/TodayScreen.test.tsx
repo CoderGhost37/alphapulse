@@ -1,8 +1,10 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TODAY, type Today } from '../api/today'
+import { restartLive } from '../api/live'
+import { TODAY, type Today, type TodayBuy } from '../api/today'
 import { formatAboutInr } from '../lib/format'
+import { FakeEventSource, feed } from '../test/eventSource'
 import { renderApp } from '../test/renderApp'
 import { buy, day, hold, market, noCall, sell, today, trim } from '../test/today'
 
@@ -128,7 +130,7 @@ describe('Today with calls', () => {
     renderApp('/')
     await shown()
     const sales = region('Sell today')
-    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 at ≈ ₹1,235 Open', 'TMPV all 104 ≈ ₹41,600 at ≈ ₹1,235 Open'])
+    expect(sales.getAllByRole('button').map((b) => b.textContent)).toEqual(['RELIANCE 49 of 130 all long-term ≈ ₹60,500 at ₹1,235.00, last close Open', 'TMPV all 104 ≈ ₹1,28,000 at ₹1,235.00, last close Open'])
     expect(sales.getByText('Market orders')).toBeInTheDocument()
     expect(sales.getByText('A stock is sold once its rank falls past 60, it leaves the 200 most traded, or its trend turns down. Each sale sells every share your lots let go today.')).toBeInTheDocument()
   })
@@ -181,9 +183,9 @@ describe('Today with calls', () => {
     const detail = await open('ETERNAL')
     expect(detail.getByText('limit ₹336.35, today only · up to ₹50,789 before charges')).toBeInTheDocument()
     const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
-    expect(level('Limit')).toHaveTextContent('₹336.35, today only: 1% over the close, down to NSE’s tick.')
+    expect(level('Buy at')).toHaveTextContent('₹336.35, today only: 1% over the close, down to NSE’s tick.')
     expect(level('Amount')).toHaveTextContent('One slot: ₹51,146, 151 shares at the limit with charges.')
-    expect(level('Buy when')).toHaveTextContent('Today until 15:30 IST. The last half hour is closest to the backtest, which used the closing price. If it does not fill, drop it: the next trading morning’s calls decide again.')
+    expect(level('Buy when')).toHaveTextContent('Today until 15:30 IST. Place the limit order any time the market is open: it buys at the limit or less, or not at all. If it does not fill, drop it: the next trading morning’s calls decide again.')
     expect(level('Stop loss')).toHaveTextContent('₹280, 16.8% under the limit. About ₹8,509 less on 151 shares if sold there, before charges.The 200-day average. Once a day’s close and the 50-day average (₹310 now) are both under it, sell the next trading day.')
     expect(level('Sell when')).toHaveTextContent('No fixed date and no profit target. Sell on the day Today lists it under Sell: once its rank falls past 60, it leaves the 200 most traded, or its stop loss is met. Shares under a year old and at a gain wait until they turn long-term.')
     expect(level('Daily range')).toHaveTextContent('Moves ₹10 a day on average over 14 days (3.0% of the close), context only.')
@@ -197,11 +199,11 @@ describe('Today with calls', () => {
     await shown()
     const when = 'Today until 15:30 IST. The last half hour is closest to the backtest, which used the closing price.'
     expect(region('Sell today').getByText(when)).toBeInTheDocument()
-    expect(region('What to buy').getByText(when)).toBeInTheDocument()
+    expect(region('What to buy').getByText('Today until 15:30 IST. Place the limit order any time the market is open: it buys at the limit or less, or not at all.')).toBeInTheDocument()
     const detail = await open('RELIANCE')
     const level = (label: string) => detail.getByText(label, { selector: 'dt' }).nextElementSibling
     expect(level('Sell when')).toHaveTextContent(when)
-    expect(level('Sell price')).toHaveTextContent('Market order, no limit: about ₹1,235 a share, the last close. You get the price at the moment you sell.')
+    expect(level('Sell price')).toHaveTextContent('Market order, no limit: about ₹1,235.00 a share (Close of 22 Dec 2026). You get the price at the moment you sell.')
   })
 
   it('gives no time to place an order that waits or an earlier day’s, and says when a hold is already under its stop loss', async () => {
@@ -210,7 +212,7 @@ describe('Today with calls', () => {
     stub(today({ day: day({ calls: [waiting, under] }) }))
     renderApp('/')
     await shown()
-    expect(screen.queryByText(/The last half hour/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/The last half hour|Place the limit order/)).not.toBeInTheDocument()
     const buying = await open('ETERNAL')
     expect(buying.queryByText('Buy when')).not.toBeInTheDocument()
     expect(buying.queryByText(/if sold there/)).not.toBeInTheDocument()
@@ -231,7 +233,7 @@ describe('Today with calls', () => {
     stub(today({ day: day({ kept: 12, calls: [waiting('ETERNAL', 'book_full'), waiting('DIVISLAB', 'sector_cap')] }) }))
     renderApp('/')
     await shown()
-    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Stop loss ₹280 (−16.8%) waits: all 12 slots are taken', '2. DIVISLAB New Rank 4 · Stop loss ₹280 (−16.8%) waits: its sector already has 3 stocks'])
+    expect(buyNames()).toEqual(['1. ETERNAL New Rank 4 · Stop loss ₹280 (−16.8%) waits: all 12 slots are taken ₹333.00 Close of 22 Dec 2026', '2. DIVISLAB New Rank 4 · Stop loss ₹280 (−16.8%) waits: its sector already has 3 stocks ₹333.00 Close of 22 Dec 2026'])
     expect(region('What to buy').getByText('Book full: 12 of 12')).toBeInTheDocument()
   })
 
@@ -394,7 +396,16 @@ describe('Today with calls', () => {
     await shown()
     const detail = await open('ETERNAL')
     expect(detail.getByText('Trend: ₹95 is above its 50-day average of ₹90 and under its 200-day average of ₹100; the 50-day is under the 200-day.')).toBeInTheDocument()
-    expect(detail.getByText('It is at its 52-week high.')).toBeInTheDocument()
+    expect(detail.getByText('Its last close was 0.4% under its 52-week high. That is no reason to skip it: in the backtest, leaving out stocks this near their high did not make more money, and buying only those made less.')).toBeInTheDocument()
+  })
+
+  it('says a bank near its high had too few cases, and nothing of a stock further from its high', async () => {
+    const bank = buy({ stock: { isin: 'B', symbol: 'ABANK', name: 'A Bank', sector: 'banks' }, facts: { ...buy().facts, from_high: '0' } })
+    stub(today({ day: day({ calls: [bank, buy()] }) }))
+    renderApp('/')
+    await shown()
+    expect((await open('ABANK')).getByText(/^It last closed at its 52-week high\. .* There were too few banks near their high to judge them on their own\.$/)).toBeInTheDocument()
+    expect((await open('ETERNAL')).getByText('Its last close was 2.1% under its 52-week high.')).toBeInTheDocument()
   })
 
   it('says, folded at the foot, how the calls are made and what the backtest found', async () => {
@@ -501,6 +512,88 @@ describe('Today with calls', () => {
     renderApp('/')
     await shown()
     expect(region('Since the day before').getByText('Since Tue 22 Dec 2026: Groww shows TATASTEEL done. RELIANCE joined the sells.')).toBeInTheDocument()
+  })
+})
+
+describe('Today with live prices', () => {
+  const AT = '2026-12-23T10:29:50+05:30'
+  const quote = (price: string, traded_at = AT) => ({ price, previous_close: '333.00', traded_at, quantity: 5 })
+  const named = (symbol: string, overrides: Partial<TodayBuy> = {}) => buy({ stock: { isin: symbol, symbol, name: symbol, sector: null }, ...overrides })
+
+  /** The stream's snapshot, with the feed live on the test day and NSE open unless told otherwise. */
+  function stream(quotes: Record<string, ReturnType<typeof quote>>, nse: 'NORMAL_OPEN' | 'PRE_OPEN_END' | 'NORMAL_CLOSE' = 'NORMAL_OPEN', health: 'live' | 'backoff' = 'live') {
+    const state = feed(health, AT)
+    act(() => FakeEventSource.latest().send({ type: 'snapshot', quotes, feed: { ...state, status: { ...state.status!, nse, written_at: AT } } }))
+  }
+
+  it('says of each placed buy whether it is within its limit now, and sums them up', async () => {
+    stub(today({ day: day({ calls: [named('AAA'), named('BBB'), named('CCC', { order: null, later: 'book_full' })] }) }))
+    renderApp('/')
+    await shown()
+    expect(screen.queryByText(/your limit/)).not.toBeInTheDocument()
+    stream({ 'isin:AAA': quote('336.35'), 'isin:BBB': quote('336.40'), 'isin:CCC': quote('330.00') })
+    const buys = region('What to buy')
+    expect(buys.getByText('Within your limit now: AAA. Above it: BBB.')).toBeInTheDocument()
+    expect(row('AAA')).toHaveTextContent('₹336.35 now Within your limit: you can buy now at ₹336.35 or less Live · 10:29:50 IST')
+    expect(row('BBB')).toHaveTextContent('₹336.40 now Just above your limit: place the order at ₹336.35, do not raise it')
+    expect(row('CCC')).toHaveTextContent('waits: all 12 slots are taken ₹330.00 now Live · 10:29:50 IST')
+    expect((await open('AAA')).getByText('Price now', { selector: 'dt' }).nextElementSibling).toHaveTextContent('₹336.35 (Live · 10:29:50 IST). Within your limit: you can buy now at ₹336.35 or less.')
+    act(() => FakeEventSource.latest().send({ type: 'quotes', quotes: { 'isin:AAA': quote('340.00') } }))
+    expect(buys.getByText('None is within its limit now. Above it: AAA and BBB.')).toBeInTheDocument()
+  })
+
+  it('prices a sale at the live price', async () => {
+    stub(today())
+    renderApp('/')
+    await shown()
+    stream({ 'isin:INE002A01018': quote('1300.50') })
+    expect(row('RELIANCE')).toHaveTextContent('≈ ₹63,700 at ₹1,300.50 live')
+    expect((await open('RELIANCE')).getByText('Sell price', { selector: 'dt' }).nextElementSibling).toHaveTextContent('about ₹1,300.50 a share (Live · 10:29:50 IST)')
+  })
+
+  it.each([
+    ['before NSE opens', () => stream({ 'isin:AAA': quote('330.00') }, 'PRE_OPEN_END')],
+    ['while the feed is down', () => stream({ 'isin:AAA': quote('330.00') }, 'NORMAL_OPEN', 'backoff')],
+    ['on a trade of the day the calls were priced at', () => stream({ 'isin:AAA': quote('330.00', '2026-12-22T15:29:00+05:30') })],
+  ])('gives no verdict %s', async (_, send) => {
+    stub(today({ day: day({ calls: [named('AAA')] }) }))
+    renderApp('/')
+    await shown()
+    send()
+    expect(row('AAA')).toHaveTextContent(/₹33[03]\.00/)
+    expect(screen.queryByText(/your limit/)).not.toBeInTheDocument()
+  })
+
+  it('asks him to check a stock with no trade in 2 minutes, and not to use a limit from before a split', async () => {
+    stub(today({ day: day({ calls: [named('AAA'), named('BBB')] }) }))
+    renderApp('/')
+    await shown()
+    stream({ 'isin:AAA': quote('330.00', '2026-12-23T10:27:00+05:30'), 'isin:BBB': { ...quote('167.00'), previous_close: '166.50' } })
+    expect(row('AAA')).toHaveTextContent('No trade in the last 2 minutes: check the price in Groww')
+    expect(row('BBB')).toHaveTextContent('Its previous close changed, as after a split or bonus: do not use this limit today')
+    expect(screen.queryByText(/your limit/)).not.toBeInTheDocument()
+  })
+
+  it('gives no verdict on a buy Groww shows done', async () => {
+    const done = named('AAA', { progress: { state: 'done', filled: 151, left: 0 } })
+    stub(today({ day: day({ calls: [done] }) }))
+    renderApp('/')
+    await shown()
+    stream({ 'isin:AAA': quote('330.00') })
+    expect(row('AAA')).toHaveTextContent('₹330.00 now')
+    expect(screen.queryByText(/your limit/)).not.toBeInTheDocument()
+  })
+
+  it('drops the live prices and opens a new stream on a restart, as a lock or an unlock asks for', async () => {
+    stub(today())
+    renderApp('/')
+    await shown()
+    stream({ 'isin:INE002A01018': quote('1300.50') })
+    const before = FakeEventSource.latest()
+    act(() => restartLive())
+    expect(before.closed).toBe(true)
+    expect(FakeEventSource.latest()).not.toBe(before)
+    expect(row('RELIANCE')).toHaveTextContent('last close')
   })
 })
 

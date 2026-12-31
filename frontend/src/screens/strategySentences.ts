@@ -96,7 +96,7 @@ export const DAILY_BACKTEST = {
 } as const
 
 export const DAILY_BACKTEST_LIMITS =
-  'One path, survivors only, no dividends: the edge is not proven. Only today’s Nifty 500 members have prices, so real returns would be well under these.'
+  'One path, survivors only, no dividends: the edge is not proven. Only today’s Nifty 500 members have prices, so real returns would be well under these. It also assumed good fills on the buys: with stricter ones it made 23.3% to 25.8% a year, still more than the rule it replaced.'
 
 export const HUB = {
   live: 'Live signals',

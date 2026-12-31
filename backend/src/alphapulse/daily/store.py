@@ -120,6 +120,15 @@ def _stored(row: DailyDay) -> Stored:
     return Stored(row.id, row.built_at, row.groww_synced_at, _BODY.validate_python(row.body))
 
 
+def called_isins(session: Session) -> list[str]:
+    """Every stock the newest stored day has a call for, in the rule's order. Read from the
+    stored body as it is, so a day the feed could not parse never stops the feed.
+    """
+    body = session.scalars(select(DailyDay.body).order_by(DailyDay.trade_date.desc()).limit(1))
+    calls = (body.first() or {}).get("day", {}).get("calls", [])
+    return [c["stock"]["isin"] for c in calls]
+
+
 def _lock(session: Session) -> None:
     session.execute(select(func.pg_advisory_xact_lock(_LOCK_KEY)))
 

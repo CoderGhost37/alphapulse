@@ -1,5 +1,6 @@
-"""The feed process: one Upstox market data socket for the market strip's indices and the held
-and watched names, writing each name's latest quote to Redis and closed watchlist bars to Postgres.
+"""The feed process: one Upstox market data socket for the market strip's indices, the held and
+watched names and the stocks on Today, writing each name's latest quote to Redis and
+closed watchlist bars to Postgres.
 
 One thread and one state machine, advanced only by `Feed.step()`. Time comes only from the
 clock, and a step blocks only in a socket read or in `wait`, so a test steps the feed with a
@@ -21,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from alphapulse.clock import Clock, utc_now
+from alphapulse.daily.store import called_isins
 from alphapulse.db import create_db_engine
 from alphapulse.intraday_bars import IntradayBars
 from alphapulse.live import (
@@ -77,6 +79,9 @@ class Watch:
     indices: int
     held: int
     watched: int
+    # Stocks on Today that the lots and the watchlist miss: its buys, which the rule caps at its
+    # buy rank, and shares Groww shows before his trades are imported.
+    today: int
     left_out: int
     calendar: Calendar
     intraday_ids: dict[str, int]
@@ -103,12 +108,17 @@ def load_watch(session: Session) -> Watch:
     keys = {index.key.wire(): Symbol("index", index.code) for index in MARKET_INDICES}
     for isin in held[:HELD_CAP] + watched[:WATCHED_CAP]:
         keys[EquityKey(isin).wire()] = Symbol("isin", isin)
+    before = len(keys)
+    for isin in called_isins(session):
+        keys[EquityKey(isin).wire()] = Symbol("isin", isin)
+    followed = {symbol.code for symbol in keys.values() if symbol.kind == "isin"}
     return Watch(
         keys=keys,
         indices=len(MARKET_INDICES),
         held=min(len(held), HELD_CAP),
         watched=min(len(watched), WATCHED_CAP),
-        left_out=max(len(held) - HELD_CAP, 0) + max(len(watched) - WATCHED_CAP, 0),
+        today=len(keys) - before,
+        left_out=len({*held, *watched} - followed),
         calendar=load_calendar(session),
         intraday_ids={
             key: watchlist[symbol.code]
@@ -383,6 +393,7 @@ class Feed:
                 indices=watch.indices,
                 held=watch.held,
                 watched=watch.watched,
+                today=watch.today,
                 left_out=watch.left_out,
                 nse=self._nse,
                 last_frame_at=self._last_frame_at,

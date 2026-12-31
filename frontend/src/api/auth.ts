@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
+import { restartLive } from './live'
 import type { components } from './schema'
 
 export type AuthState = components['schemas']['AuthStateOut']
@@ -98,7 +99,10 @@ export function useUnlockPortfolio() {
       if (response.status !== 204) throw new Error(detail(error) ?? `The unlock failed (HTTP ${response.status}).`)
     },
     // What was read while locked left the holdings out, so all of it is read again.
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      restartLive()
+      return queryClient.invalidateQueries()
+    },
   })
 }
 
@@ -110,6 +114,7 @@ export function useLockPortfolio() {
       if (response.status !== 204) throw new Error(`The api answered HTTP ${response.status}.`)
     },
     onSuccess: () => {
+      restartLive()
       queryClient.setQueryData<AuthState>(AUTH_STATE, (state) => state && { ...state, portfolio_unlocked: false, unlocked_until: null })
       // What was read while unlocked holds the portfolio, so none of it stays in the cache.
       return queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== AUTH_STATE[0] })

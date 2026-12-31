@@ -5325,6 +5325,11 @@ export interface components {
              * @description When the feed entered its current phase.
              */
             since: string;
+            /**
+             * Today
+             * @description Stocks on Today that are not in held or watched.
+             */
+            today: number;
             /** Watched */
             watched: number;
             /**

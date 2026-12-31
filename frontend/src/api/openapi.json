@@ -5520,6 +5520,11 @@
             "title": "Since",
             "type": "string"
           },
+          "today": {
+            "description": "Stocks on Today that are not in held or watched.",
+            "title": "Today",
+            "type": "integer"
+          },
           "watched": {
             "title": "Watched",
             "type": "integer"
@@ -5536,6 +5541,7 @@
           "indices",
           "held",
           "watched",
+          "today",
           "left_out",
           "nse",
           "last_frame_at",

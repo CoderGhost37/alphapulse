@@ -1,6 +1,8 @@
 import Big from 'big.js'
 import type { BuyLater, CallState, DayWaiting, NoCallWhy, Regime, Today, TodayBuy, TodayDay, TodayFacts, TodayHedge, TodayHold, TodayMarket, TodaySale, TodaySince, TodayWait } from '../api/today'
 import { formatAboutInr, formatInr, formatIstClock, formatIstDate, formatIstTime, formatIstWeekdayDate, formatPercent, formatQuantity, formatRupees, formatShares, istDateOf } from '../lib/format'
+import type { LiveState } from '../api/live'
+import { shownLabel, shownPrice, type Shown } from '../lib/shownPrice'
 import { DAILY_BACKTEST, DAILY_BACKTEST_LIMITS } from './strategySentences'
 
 /** Every sentence Today shows, one function per sentence. */
@@ -32,7 +34,9 @@ export const WORDS = {
   shares: 'Shares',
   amount: 'Amount',
   status: 'Status',
-  limit: 'Limit',
+  limit: 'Buy at',
+  orLess: 'or less',
+  priceNow: 'Price now',
   cost: 'Cost',
   slot: 'Money per new stock',
   freed: 'Freed by sales',
@@ -218,15 +222,15 @@ export function sharesLine(call: TodaySale | TodayBuy): string {
   return new Big(call.held).eq(call.order.shares) ? `all ${shares}` : `${shares} of ${formatQuantity(call.held)}`
 }
 
-/** `≈ ₹60,500` for a sale at the last close; `up to ₹12,109 before charges` for a buy, its shares at the limit. Once part is done, the shares left. */
-export function amountLine(call: TodaySale | TodayBuy): string {
+/** `≈ ₹60,500` for a sale at `price`, the last close when not given; `up to ₹12,109 before charges` for a buy, its shares at the limit. Once part is done, the shares left. */
+export function amountLine(call: TodaySale | TodayBuy, price: string = call.facts.close): string {
   if (call.order === null) return ''
   const rest = left(call)
   if (call.verb === 'buy') {
     const amount = rest === null ? call.order.amount : new Big(rest).times(call.order.limit).toString()
     return `up to ${formatRupees(amount)} before charges`
   }
-  return `≈ ${formatAboutInr(rest === null ? call.order.amount : new Big(rest).times(call.facts.close).toString())}`
+  return `≈ ${formatAboutInr(new Big(rest ?? call.order.shares).times(price).toString())}`
 }
 
 /** `market order`, or `limit ₹336.35, today only`; `that day only` for an earlier day's. */
@@ -329,12 +333,24 @@ export function reasons(call: TodaySale | TodayBuy | TodayHold, day: TodayDay): 
     { mark: f.trend > 0 ? 'for' : f.trend < 0 ? 'against' : 'context', text: trendReason(f) },
   ]
   if (f.from_high !== null) {
-    const below = new Big(f.from_high).abs().round(0, Big.roundHalfUp)
-    found.push({ mark: 'context', text: below.eq(0) ? 'It is at its 52-week high.' : `It is ${formatPercent(below.toString(), { decimals: 0 })} under its 52-week high.` })
+    found.push({ mark: 'context', text: `${highReason(f.from_high)}${call.verb === 'buy' ? highMeaning(f.from_high, call.stock.sector) : ''}` })
   }
   const funds = fundsReason(f)
   if (funds !== null) found.push({ mark: 'context', text: funds })
   return found
+}
+
+/** `Its last close was 0.4% under its 52-week high.` */
+function highReason(fromHigh: string): string {
+  const below = new Big(fromHigh).abs().round(1, Big.roundHalfUp)
+  return below.eq(0) ? 'It last closed at its 52-week high.' : `Its last close was ${formatPercent(below.toString(), { decimals: 1 })} under its 52-week high.`
+}
+
+/** What being within 1% of the high means for a buy: `docs/TODAY-V2.md`, iteration 6. Empty further from it. */
+function highMeaning(fromHigh: string, sector: string | null): string {
+  if (new Big(fromHigh).abs().gt(1)) return ''
+  const banks = sector === 'banks' ? ' There were too few banks near their high to judge them on their own.' : ''
+  return ` That is no reason to skip it: in the backtest, leaving out stocks this near their high did not make more money, and buying only those made less.${banks}`
 }
 
 function against(a: string, b: string): string {
@@ -630,15 +646,24 @@ function untilClose(closesAt: string | null): string {
   return closesAt === null ? 'Today until the close' : `Today until ${formatIstClock(closesAt)}`
 }
 
-/** When to place today's orders, over each list. The backtest filled at the session's close. */
+/** When to place today's sales, over the list. The backtest filled at the session's close. */
 export function placeWhen(closesAt: string | null): string {
   return `${untilClose(closesAt)}. The last half hour is closest to the backtest, which used the closing price.`
 }
 
+/** When to place today's buys: a limit order cannot pay over its limit, so any time will do. */
+export function placeBuyWhen(closesAt: string | null): string {
+  return `${untilClose(closesAt)}. Place the limit order any time the market is open: it buys at the limit or less, or not at all.`
+}
+
+/** Why the list holds still while its prices move, under the buys. */
+export const LIST_HOLDS =
+  'Prices update while the market is open. The list and its limits stay the same all day: choosing again at the day’s own close made no difference in the backtest, and choosing earlier in the day cannot be tested.'
+
 /** When to place a buy, and what to do when it does not fill. */
 export function buyWhen(closesAt: string | null, stale: boolean): string {
   if (stale) return 'That day only.'
-  return `${placeWhen(closesAt)} If it does not fill, drop it: the next trading morning’s calls decide again.`
+  return `${placeBuyWhen(closesAt)} If it does not fill, drop it: the next trading morning’s calls decide again.`
 }
 
 /** When to place a sale. */
@@ -646,14 +671,60 @@ export function saleWhen(closesAt: string | null, stale: boolean): string {
   return stale ? 'That day only.' : placeWhen(closesAt)
 }
 
-/** `Market order, no limit: about ₹1,235 a share, the last close. You get the price at the moment you sell.` */
-export function sellPriceLine(call: TodaySale): string {
-  return `Market order, no limit: about ${formatRupees(call.facts.close)} a share, the last close. You get the price at the moment you sell.`
+/** `Market order, no limit: about ₹1,235.50 a share (Live · 13:02:14 IST). You get the price at the moment you sell.` */
+export function sellPriceLine(shown: Shown): string {
+  return `Market order, no limit: about ${formatInr(shown.price)} a share (${shownLabel(shown)}). You get the price at the moment you sell.`
 }
 
-/** `at ≈ ₹1,235`, under a sale's rupees. */
-export function sellPriceShort(call: TodaySale): string {
-  return `at ≈ ${formatRupees(call.facts.close)}`
+/** `at ₹1,235.50 live`, or `at ₹1,235.50, last close`, under a sale's rupees. */
+export function sellPriceShort(shown: Shown): string {
+  return `at ${formatInr(shown.price)}${shown.kind === 'live' ? ' live' : shown.kind === 'last' ? ', last trade' : ', last close'}`
+}
+
+// The price now, beside each call
+
+/** The price of a call's stock now: the feed's when it has a trade since the day's close, else that close. */
+export function priceNow(call: TodaySale | TodayBuy, day: TodayDay, live: LiveState): Shown {
+  const close = { close: call.facts.close, day: day.prices_session }
+  return shownPrice(close, live.quotes[`isin:${call.stock.isin}`] ?? null, live.feed) ?? { kind: 'close', price: close.close, day: close.day }
+}
+
+/** A trade older than this may be behind the market, as in a halt or a circuit, so it gives no verdict. */
+const FRESH_MS = 2 * 60_000
+/** NSE's previous close this far from the close the calls used, in percent, means a split, bonus or special dividend moved it. */
+const SAME_BASIS_PCT = '0.5'
+
+/** Whether today's buy can go in at the price now: `buy` at or under its limit, `wait` over it, or why that cannot be judged. */
+export type Verdict = 'buy' | 'wait' | 'no_trade' | 'basis'
+
+/** The verdict on a buy, or null when none is due: it waits or is done, the day is not today's, NSE is not open, or the feed is not live. */
+export function buyVerdict(call: TodayBuy, shown: Shown, live: LiveState, stale: boolean, now: Date = new Date()): Verdict | null {
+  if (stale || call.order === null || call.progress?.state === 'done') return null
+  if (shown.kind !== 'live' || live.feed?.status?.nse !== 'NORMAL_OPEN') return null
+  const previous = live.quotes[`isin:${call.stock.isin}`]?.previous_close
+  if (previous != null && new Big(previous).minus(call.facts.close).abs().times(100).div(call.facts.close).gt(SAME_BASIS_PCT)) return 'basis'
+  if (now.getTime() - Date.parse(shown.tradedAt) > FRESH_MS) return 'no_trade'
+  return new Big(shown.price).lte(call.order.limit) ? 'buy' : 'wait'
+}
+
+/** What the verdict means, in words to act on. */
+export function verdictLine(call: TodayBuy, shown: Shown, verdict: Verdict): string {
+  const limit = formatInr(call.limit)
+  if (verdict === 'buy') return `Within your limit: you can buy now at ${limit} or less`
+  if (verdict === 'no_trade') return 'No trade in the last 2 minutes: check the price in Groww'
+  if (verdict === 'basis') return 'Its previous close changed, as after a split or bonus: do not use this limit today'
+  const over = new Big(shown.price).minus(call.limit).times(100).div(call.limit)
+  return `${over.lt('0.1') ? 'Just' : formatPercent(over.toString(), { decimals: 1 })} above your limit: place the order at ${limit}, do not raise it`
+}
+
+/** `Within your limit now: DIVISLAB and ETERNAL. Above it: ATHERENERG.` Null when no buy has a verdict. */
+export function buysNowLine(verdicts: readonly { symbol: string; verdict: Verdict | null }[]): string | null {
+  const names = (wanted: 'buy' | 'wait') => verdicts.filter((v) => v.verdict === wanted).map((v) => v.symbol)
+  const buy = names('buy')
+  const wait = names('wait')
+  if (buy.length + wait.length === 0) return null
+  if (buy.length === 0) return `None is within its limit now. Above it: ${listed(wait, 12)}.`
+  return `Within your limit now: ${listed(buy, 12)}.${wait.length === 0 ? '' : ` Above it: ${listed(wait, 12)}.`}`
 }
 
 /** What sells a stock he buys or holds. Null in a day built before Today v2, whose rule differed. */

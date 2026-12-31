@@ -1,5 +1,6 @@
 import { CalendarDays, Clock, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useLive } from '../api/live'
 import { useClosing, useToday, type DayWaiting, type Today, type TodayBuy, type TodayDay, type TodayHold, type TodayMarket, type TodaySale } from '../api/today'
 import { Card } from '../components/Card'
 import { Change } from '../components/Change'
@@ -8,6 +9,7 @@ import { LoadFailed } from '../components/LoadFailed'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { Page } from '../components/Page'
 import { Input } from '../components/ui/input'
+import { isStale, shownLabel, type Shown } from '../lib/shownPrice'
 import { formatInr, formatIstWeekdayDate, formatRupees } from '../lib/format'
 import {
   REGIME,
@@ -15,6 +17,11 @@ import {
   STATUS,
   VERB_TAG,
   WORDS,
+  LIST_HOLDS,
+  buyVerdict,
+  buysNowLine,
+  priceNow,
+  verdictLine,
   allocate,
   allottedAmount,
   allottedLine,
@@ -76,6 +83,8 @@ import {
   type Allocation,
   type Allotted,
   type Mark,
+  type Verdict,
+  placeBuyWhen,
   buyWhen,
   placeWhen,
   saleWhen,
@@ -142,6 +151,12 @@ function onResize(listener: () => void): () => void {
 /** How many buys show before "Show N more". */
 const SHOWN_BUYS: Record<Layout, number> = { phone: 2, medium: 8, wide: 8 }
 
+/** The price of a call's stock now, and whether a buy can go in at it. */
+interface Now {
+  price: (call: TodaySale | TodayBuy) => Shown
+  verdict: (call: TodayBuy) => Verdict | null
+}
+
 /** What a row needs to select its call and, on a narrow screen, to open the detail under itself. */
 interface Picker {
   isin: string | null
@@ -152,6 +167,11 @@ interface Picker {
 
 function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waiting: DayWaiting | null; stale: boolean }) {
   const layout = useSyncExternalStore(onResize, layoutNow)
+  const live = useLive()
+  const now: Now = {
+    price: (call) => priceNow(call, day, live),
+    verdict: (call) => buyVerdict(call, priceNow(call, day, live), live, stale),
+  }
   const desk = deskOf(day)
   const picks: Pickable[] = [...desk.buys, ...desk.orders, ...desk.paced, ...desk.young, ...desk.holds]
   const [chosen, setChosen] = useState<string | null>(null)
@@ -169,7 +189,7 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
     setChosen(null)
     if (opener !== null) document.querySelector<HTMLButtonElement>(`[data-isin="${opener}"]`)?.focus()
   }
-  const detail = selected && <Detail call={selected} day={day} closesAt={read.closes_at} stale={stale} allocation={allocation} onClose={wide ? null : close} />
+  const detail = selected && <Detail call={selected} day={day} now={now} closesAt={read.closes_at} stale={stale} allocation={allocation} onClose={wide ? null : close} />
   const picker: Picker = {
     isin,
     inline: !wide,
@@ -246,9 +266,9 @@ function Day({ read, day, waiting, stale }: { read: Today; day: TodayDay; waitin
       <div className={wide ? styles.withPanel : undefined}>
         <div className={styles.main}>
           <div className={styles.desk}>
-            <Buys desk={desk} day={day} when={stale ? null : placeWhen(read.closes_at)} picker={picker} shown={SHOWN_BUYS[layout]} cash={stale ? null : { text: cashText, set: setCashText, allocation }} />
+            <Buys desk={desk} day={day} now={now} when={stale ? null : placeBuyWhen(read.closes_at)} picker={picker} shown={SHOWN_BUYS[layout]} cash={stale ? null : { text: cashText, set: setCashText, allocation }} />
             <div className={styles.stack}>
-              <Sales desk={desk} day={day} when={stale ? null : placeWhen(read.closes_at)} stale={stale} picker={picker} />
+              <Sales desk={desk} day={day} now={now} when={stale ? null : placeWhen(read.closes_at)} stale={stale} picker={picker} />
               {!phone && waitingSales}
             </div>
           </div>
@@ -289,7 +309,7 @@ function Row({ call, picker, className, children }: { call: Pickable; picker: Pi
   )
 }
 
-function Sales({ desk, day, when, stale, picker }: { desk: Desk; day: TodayDay; when: string | null; stale: boolean; picker: Picker }) {
+function Sales({ desk, day, now, when, stale, picker }: { desk: Desk; day: TodayDay; now: Now; when: string | null; stale: boolean; picker: Picker }) {
   return (
     <Card title={salesHeading(day, stale)} description={WORDS.marketOrders} className={`${styles.card} ${styles.sells}`}>
       {when !== null && desk.orders.length > 0 && <p className={styles.text}>{when}</p>}
@@ -316,7 +336,7 @@ function Sales({ desk, day, when, stale, picker }: { desk: Desk; day: TodayDay; 
                   <TaxNote text={saleTaxShort(call)} />
                 </span>{' '}
                 <span className={styles.num}>
-                  {amountLine(call)} <span className={styles.sub}>{sellPriceShort(call)}</span>
+                  {amountLine(call, now.price(call).price)} <span className={styles.sub}>{sellPriceShort(now.price(call))}</span>
                 </span>{' '}
                 <span className={styles[call.progress?.state ?? 'open']}>{STATUS[call.progress?.state ?? 'open']}</span>
               </Row>
@@ -376,12 +396,13 @@ interface Cash {
   allocation: Allocation | null
 }
 
-function Buys({ desk, day, when, picker, shown, cash }: { desk: Desk; day: TodayDay; when: string | null; picker: Picker; shown: number; cash: Cash | null }) {
+function Buys({ desk, day, now, when, picker, shown, cash }: { desk: Desk; day: TodayDay; now: Now; when: string | null; picker: Picker; shown: number; cash: Cash | null }) {
   const [all, setAll] = useState(false)
   const { buys } = desk
   const waiting = buysWaiting(buys, day)
   const rows = all ? buys : buys.slice(0, shown)
   const placed = buys.some((b) => b.order !== null)
+  const within = buysNowLine(buys.map((b) => ({ symbol: b.stock.symbol, verdict: now.verdict(b) })))
   return (
     <Card
       title={WORDS.whatToBuy}
@@ -390,6 +411,7 @@ function Buys({ desk, day, when, picker, shown, cash }: { desk: Desk; day: Today
       className={`${styles.card} ${styles.buys}`}
     >
       {when !== null && placed && <p className={styles.text}>{when}</p>}
+      {within !== null && <p className={styles.within}>{within}</p>}
       {cash !== null && placed && (
         <div className={styles.cash}>
           <label className={styles.cashLabel}>
@@ -434,10 +456,13 @@ function Buys({ desk, day, when, picker, shown, cash }: { desk: Desk; day: Today
                   <span className={styles.reason}>{laterReason(call, day)}</span>
                 ) : (
                   <>
-                    <span className={`${styles.num} tabular`}>{formatInr(call.order.limit)}</span>{' '}
+                    <span className={styles.num}>
+                      <span className="tabular">{formatInr(call.order.limit)}</span> <span className={styles.sub}>{WORDS.orLess}</span>
+                    </span>{' '}
                     <BuySize call={call} allotted={cash?.allocation?.buys.get(call.stock.isin) ?? null} />
                   </>
-                )}
+                )}{' '}
+                <PriceNow call={call} now={now} />
               </Row>
             ))}
           </ul>
@@ -449,7 +474,27 @@ function Buys({ desk, day, when, picker, shown, cash }: { desk: Desk; day: Today
         </div>
       )}
       <p className={styles.small}>{buysAbout(day)}</p>
+      {placed && when !== null && <p className={styles.small}>{LIST_HOLDS}</p>}
     </Card>
+  )
+}
+
+/** A buy's price now, when it traded, and whether it can go in at that. */
+function PriceNow({ call, now }: { call: TodayBuy; now: Now }) {
+  const shown = now.price(call)
+  const verdict = now.verdict(call)
+  return (
+    <span className={styles.now}>
+      <span className="tabular">{formatInr(shown.price)}</span>
+      {shown.kind === 'live' && ' now'}
+      {verdict !== null && (
+        <>
+          {' '}
+          <b className={verdict === 'buy' ? styles.canBuy : styles.mustWait}>{verdictLine(call, shown, verdict)}</b>
+        </>
+      )}{' '}
+      <span className={isStale(shown) ? styles.mustWait : styles.muted}>{shownLabel(shown)}</span>
+    </span>
   )
 }
 
@@ -556,7 +601,7 @@ function Fold({ title, count, children }: { title: string; count: number; childr
 }
 
 /** One call in full: what to do, the score's parts, and for a sale its tax. */
-function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pickable; day: TodayDay; closesAt: string | null; stale: boolean; allocation: Allocation | null; onClose: (() => void) | null }) {
+function Detail({ call, day, now, closesAt, stale, allocation, onClose }: { call: Pickable; day: TodayDay; now: Now; closesAt: string | null; stale: boolean; allocation: Allocation | null; onClose: (() => void) | null }) {
   useEffect(() => {
     if (onClose === null) return
     const escape = (event: KeyboardEvent) => {
@@ -590,7 +635,7 @@ function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pic
           </p>
           {call.order !== null && (
             <p className={styles.muted}>
-              {orderLine(call, stale)} · {amountLine(call)}
+              {orderLine(call, stale)} · {amountLine(call, now.price(call).price)}
             </p>
           )}
           {call.progress?.state === 'done' && <p className={styles.state}>{WORDS.done}</p>}
@@ -598,7 +643,7 @@ function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pic
           <p className={styles.text}>{rowReason(call, day)}</p>
         </div>
       )}
-      {call.verb !== 'sell' && call.verb !== 'trim' && <Levels call={call} day={day} closesAt={closesAt} stale={stale} allotted={call.verb === 'buy' ? (allocation?.buys.get(call.stock.isin) ?? null) : null} />}
+      {call.verb !== 'sell' && call.verb !== 'trim' && <Levels call={call} day={day} now={now} closesAt={closesAt} stale={stale} allotted={call.verb === 'buy' ? (allocation?.buys.get(call.stock.isin) ?? null) : null} />}
       {(call.verb === 'sell' || call.verb === 'trim') && call.order !== null && call.progress?.state !== 'done' && (
         <div className={styles.part}>
           <h4 className={styles.partTitle}>{WORDS.howToSell}</h4>
@@ -609,7 +654,7 @@ function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pic
             </div>
             <div>
               <dt>{WORDS.sellPrice}</dt>
-              <dd>{sellPriceLine(call)}</dd>
+              <dd>{sellPriceLine(now.price(call))}</dd>
             </div>
           </dl>
         </div>
@@ -632,11 +677,14 @@ function Detail({ call, day, closesAt, stale, allocation, onClose }: { call: Pic
 }
 
 /** When to buy and sell a stock, its entry, size, stop loss, daily range and long-term date. */
-function Levels({ call, day, closesAt, stale, allotted }: { call: TodayBuy | TodayHold; day: TodayDay; closesAt: string | null; stale: boolean; allotted: Allotted | null }) {
+function Levels({ call, day, now, closesAt, stale, allotted }: { call: TodayBuy | TodayHold; day: TodayDay; now: Now; closesAt: string | null; stale: boolean; allotted: Allotted | null }) {
   const lines: { label: string; text: string; note?: string }[] = []
   if (call.verb === 'buy') {
     if (call.order !== null && call.progress?.state !== 'done') lines.push({ label: WORDS.buyWhen, text: buyWhen(closesAt, stale) })
     lines.push({ label: WORDS.limit, text: limitLine(call, stale) })
+    const shown = now.price(call)
+    const verdict = now.verdict(call)
+    lines.push({ label: WORDS.priceNow, text: `${formatInr(shown.price)} (${shownLabel(shown)}).${verdict === null ? '' : ` ${verdictLine(call, shown, verdict)}.`}` })
     const size = sizeLine(call)
     if (size !== null) lines.push({ label: WORDS.amount, text: size })
     if (allotted !== null) lines.push({ label: WORDS.cash, text: `${allottedLine(allotted)}, ${allottedAmount(allotted)}` })

@@ -15,7 +15,7 @@ All of them are data the app already stores. Nothing is fetched from outside.
 1. `export.py` exports the bars.
 2. `prep.py` builds every per-session array once into `prep.npz`: eligibility as the Trend 20 board judges it, the board's rank (12- and 6-month return for risk, `R2`), a 12/6/3-month rank (`R3`) and a raw-return rank (`RR`), EMA 50 and 200, a 40-week EMA, Wilder's ATR(14) on the high and low scaled to the cleaned close, the Nifty 500's 200-day EMA and the pool's breadth over its 50-day EMA.
 3. `bt.py` is the walk. `Cfg` names every choice: the live rule's bands (`mode="daily"`) or a buy-rank and hold-rank pair (`mode="rank"`), slots, sizing, trims, the market gate, the stop, the long-term wait, pacing and the order cap.
-4. `grid1.py` to `grid5.py` are the five iterations. Their output is in `results/`, one JSON line per run. `show.py` and `show4.py` print them as tables.
+4. `grid1.py` to `grid5.py` are the first five iterations. `high.py`, then `events.py`, `grid6.py` and `grid7.py` are the sixth, on the 52-week high, the limit and the fills. Their output is in `results/`, one JSON line per run. `show.py` and `show4.py` print them as tables.
 
 Run each with the council venv: `~/.cache/council-strat/.venv/bin/python grid1.py results/g1.jsonl`.
 

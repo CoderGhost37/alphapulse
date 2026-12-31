@@ -15,6 +15,7 @@ const STATUS: NonNullable<Feed['status']> = {
   indices: 6,
   held: 12,
   watched: 30,
+  today: 8,
   left_out: 0,
   nse: 'NORMAL_OPEN',
   last_frame_at: '2026-11-23T09:59:59+05:30',
@@ -43,8 +44,8 @@ describe('FeedCard', () => {
 
     expect(await screen.findByText('Live since 09:00:02 IST.')).toBeInTheDocument()
     expect(screen.getByText('Live')).toBeInTheDocument()
-    expect(screen.getByText('48')).toBeInTheDocument()
-    expect(screen.getByText('6 indices, 12 held, 30 watched')).toBeInTheDocument()
+    expect(screen.getByText('56')).toBeInTheDocument()
+    expect(screen.getByText('6 indices, 12 held, 30 watched, 8 more on Today')).toBeInTheDocument()
     expect(screen.getByText('4,210')).toBeInTheDocument()
     expect(screen.getByText('09:59:59 IST')).toBeInTheDocument()
     expect(screen.getByText('Open')).toBeInTheDocument()

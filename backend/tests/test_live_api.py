@@ -18,6 +18,7 @@ from alphapulse.api import create_app
 from alphapulse.live import Backoff, FeedStatus, Live, LiveWriter, Phase, Quote, Symbol
 from alphapulse.live_api import Relay
 from alphapulse.settings import Settings
+from alphapulse.upstox.feed_wire import SegmentStatus
 
 AT = datetime(2026, 11, 23, 4, 30, tzinfo=UTC)
 RELIANCE = Symbol("isin", "INE002A01018")
@@ -51,6 +52,7 @@ def status(phase: Phase) -> FeedStatus:
         indices=6,
         held=12,
         watched=30,
+        today=8,
         left_out=0,
         nse=None,
         last_frame_at=AT,
@@ -166,6 +168,20 @@ def test_a_change_in_the_feed_health_arrives_as_feed(client: TestClient, redis: 
     assert second["feed"]["health"] == "backoff"
     assert second["feed"]["detail"] == "the socket closed"
     assert second["feed"]["status"]["last_frame_at"] == "2026-11-23T10:00:00+05:30"
+
+
+def test_the_market_opening_arrives_as_feed(client: TestClient, redis: Redis) -> None:
+    writer = LiveWriter(redis)
+    before = status(Live()).model_copy(update={"nse": SegmentStatus.PRE_OPEN_END})
+    writer.write_status(before)
+    with client.stream("GET", "/api/live") as response:
+        stream = events(response)
+        assert next(stream)["feed"]["status"]["nse"] == "PRE_OPEN_END"
+        writer.write_status(before.model_copy(update={"nse": SegmentStatus.NORMAL_OPEN}))
+        second = next(stream)
+
+    assert second["type"] == "feed"
+    assert second["feed"]["status"]["nse"] == "NORMAL_OPEN"
 
 
 def test_a_stream_ends_after_its_lifetime(engine: Engine, redis: Redis) -> None:

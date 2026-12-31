@@ -55,7 +55,7 @@ A day built before v2 keeps its calls. Its trims, paced sales and buys that wait
 
 - **Data.** Trend 20's cleaned, demerger-adjusted closes of today's Nifty 500 members, 2000 to 23 Nov 2026, and the stored Upstox daily high, low and close, and the stored NIFTY 500 and INDIA VIX closes. All of it is data the app already stores. Nothing was fetched.
 - **Window.** 1 Jun 2006 to 23 Nov 2026, 20.5 years, from ₹6,00,000 in cash.
-- **Trading.** A signal at a session's close trades at the next session. A sale is at that close less 0.2% slippage. A buy has a limit 1% over the signal close on NSE's tick, fills only if the next session's low reaches it, at the lower of the limit and that close, plus 0.2%. Groww's delivery charges are paid on every order, in whole shares.
+- **Trading.** A signal at a session's close trades at the next session. A sale is at that close less 0.2% slippage. A buy has a limit 1% over the signal close on NSE's tick, fills only if the next session's low reaches it, at the lower of the limit and that close, plus 0.2% (optimistic: see iteration 6). Groww's delivery charges are paid on every order, in whole shares.
 - **Tax.** Today's law over the whole history: STCG 20%, LTCG 12.5% over ₹1.25 lakh a year, 4% cess, set-off of losses and an 8-year carry-forward. It is paid from cash after each day's sales. Every run ends by selling everything and paying what is due, so **CAGR after tax** is what he would have in hand.
 - **Measures.** Book CAGR is the account's value with tax paid along the way, before the last sale. Max drawdown is on the daily account value. Calmar is CAGR after tax over the max drawdown. Sharpe is on daily returns, with no risk-free rate. LTCG share is the share of realised gains that were long-term.
 - **Baseline.** The v1 rule, run as built, except that the backtest pays buys from all the cash the account holds. Live, v1 paid buys only from freed money, which started at ₹0, so the live rule did worse than this baseline.
@@ -207,6 +207,45 @@ Year by year, before the final sale:
 | 2026 (to 23 Nov) | 29.8% | 26.7% | -0.5% |
 
 v2 lost to v1 in 8 of 20 years, and lost money in 4.
+
+### Iteration 6: the 52-week high, the limit and choosing during the day
+
+Run on 31 Dec 2026, when Kushagra asked whether a stock at its 52-week high is a good buy, at what price to buy, and whether the list should be chosen again while the market is open. Each row changes one thing on v2. The high is the highest high of the last 252 sessions.
+
+The council found that the walk above passes the slot of a buy that did not fill to the next stock on the same day, which nobody can know in advance. The "slot kept" columns keep the slot and the sector place all day, and never fill over the limit.
+
+| Change to v2 | CAGR after tax | Slot kept | 2006–16, slot kept | 2016–26, slot kept |
+|---|---|---|---|---|
+| none: limit 1% over the close | 27.9% | 28.0% | 24.8% | 31.0% |
+| skip a new stock within 1% of its high | 27.8% | 26.7% | 23.7% | 30.9% |
+| skip a new stock within 3% of its high | 27.1% | 25.5% | 22.5% | 29.4% |
+| buy a new stock only within 3% of its high | 24.4% | 24.3% | 23.4% | 22.1% |
+| no banks | 28.0% | | | |
+| limit 3% under the close | 26.6% | 27.3% | 25.2% | 34.7% |
+| limit 2% under | 24.3% | 27.8% | 26.9% | 31.4% |
+| limit 1% under | 26.1% | 29.8% | 28.2% | 27.0% |
+| limit at the close | 28.0% | 27.1% | 26.1% | 31.3% |
+| limit 0.5% over | 25.7% | 27.8% | 25.7% | 26.2% |
+| limit 2% over | 26.7% | 26.7% | 26.1% | 28.8% |
+| limit 3% over | 26.9% | 27.1% | 24.8% | 27.3% |
+| limit 5% over | 26.5% | 26.1% | 24.8% | 29.7% |
+| no limit, at the next close | 25.7% | | | |
+| choose and buy at the same close | 25.9% | | | |
+
+The council also found that every table above lets a filled buy pay the lower of its limit and that day's close. A limit order left in the market all day would often pay more. Two stricter fills, with the slot kept:
+
+| What a filled buy pays | v2 | v1 | v2, 2006–16 | v1, 2006–16 | v2, 2016–26 | v1, 2016–26 |
+|---|---|---|---|---|---|---|
+| always its limit, the worst case | 23.3% | 19.9% | 23.5% | 16.8% | 25.8% | 25.7% |
+| the close, and only when that is within the limit | 25.8% | 21.0% | 23.3% | 18.2% | 29.6% | 24.1% |
+
+- **27.9% is optimistic.** With stricter fills v2 made 23.3% to 25.8% a year, with worst falls of 51% to 53%. It still beat v1, though from 2016 only by a hair in the worst case.
+- **The 52-week high is no reason to skip a stock, and no reason to want one.** Skipping stocks near it made no more money, and buying only near it made less. In the event study (`results/events.txt`), stocks v2 would buy within 1% of their high beat the pool by 4.6 points over the next 126 sessions, against 6.7 for those 1% to 5% under it. Those figures are before slots, fills, tax and costs.
+- **Banks cannot be judged alone.** v2 would have bought a bank 136 times, 41 of them within 1% of the high. They beat the pool by 1 to 2 points over 126 sessions, which is within noise. Leaving banks out changed nothing.
+- **The limit is not finely tuned.** Limits from 3% under to 5% over all made 24% to 30%, in no order. 1% over stays.
+- **Choosing again during the day has no support.** The nearest test, choosing at a close and buying at that same close, made 25.9%. It pays the close with no limit, so its fair match is the 25.7% of no limit at the next close: a tie. It also flatters itself by knowing the close. A choice at 11:00 cannot be tested: no price inside the day is stored for these stocks. So the list and its limits hold all day, and only the prices beside them move.
+
+`high.py` works out the distance from the high, `events.py` is the event study, `grid6.py` runs the first column and `grid7.py` the slot-kept columns and the stricter fills.
 
 ## Caveats
 
