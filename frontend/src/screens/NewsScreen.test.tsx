@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NewsItem, NewsPage } from '../api/news'
@@ -178,5 +179,54 @@ describe('News', () => {
     expect(within(list).getAllByRole('article')).toHaveLength(2)
     expect(asked.map((query) => query.get('offset'))).toEqual(['0', '50'])
     expect(screen.queryByRole('button', { name: 'Show older items' })).not.toBeInTheDocument()
+  })
+})
+
+describe('News and the portfolio lock', () => {
+  const HELD_ONLY = page([UPSTOX], { followed: [{ isin: 'INE009A01021', symbol: 'INFY', name: 'Infosys Ltd', held: true, watched: false, candidate_state: null }] })
+
+  function stubUnlocked() {
+    const until = new Date(Date.now() + 60_000).toISOString()
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path === '/api/auth/state') return json({ password_set: true, authenticated: true, portfolio_lock_set: true, portfolio_unlocked: true, unlocked_until: until })
+        asked += 1
+        return json(HELD_ONLY)
+      }),
+    )
+    return () => asked
+  }
+
+  it('drops the held names on a lock while offline, even those kept while a filter loads', async () => {
+    const user = userEvent.setup()
+    stubUnlocked()
+    renderApp('/market/news', { readAuth: true })
+    await screen.findByRole('option', { name: 'INFY (held)' })
+
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'SEBI' }))
+      expect(screen.getByRole('option', { name: 'INFY (held)' })).toBeInTheDocument()
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'alphapulse.portfolioLockedAt', newValue: 'locked 1' })))
+      await waitFor(() => expect(screen.queryByText(/INFY/)).not.toBeInTheDocument())
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('refuses an answer that names holdings once the unlock ran out by this clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+    const asked = stubUnlocked()
+    renderApp('/market/news', { readAuth: true })
+    await screen.findByRole('option', { name: 'INFY (held)' })
+    const before = asked()
+
+    await act(() => vi.advanceTimersByTimeAsync(62_000))
+    expect(await screen.findByText(/the portfolio is locked here/)).toBeInTheDocument()
+    expect(asked()).toBeGreaterThan(before)
+    expect(screen.queryByText(/INFY/)).not.toBeInTheDocument()
   })
 })

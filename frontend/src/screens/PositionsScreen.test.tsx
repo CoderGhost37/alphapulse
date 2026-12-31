@@ -367,6 +367,22 @@ describe('Positions once the unlock ends', () => {
       onlineManager.setOnline(true)
     }
   })
+
+  it('leaves for the login screen when another tab logs out, offline and with no portfolio lock', async () => {
+    stubApi(read())
+    const { queryClient, router } = renderApp('/portfolio/positions')
+    await screen.findByRole('table', { name: 'Each holding' })
+
+    onlineManager.setOnline(false)
+    try {
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'alphapulse.portfolioLockedAt', newValue: 'logout 1' })))
+      await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+      expect(screen.queryByText('STOCK3')).not.toBeInTheDocument()
+      expect(queryClient.getQueryData(POSITIONS)).toBeUndefined()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
 })
 
 describe('refreshAfter', () => {

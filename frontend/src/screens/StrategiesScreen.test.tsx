@@ -55,7 +55,7 @@ function stub({ unlocked = true, trendStatus = 200, todays = today(), todayStatu
     const json = (body: unknown, status = 200) => Response.json(body, { status })
     switch (url.pathname) {
       case '/api/auth/state':
-        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked, unlocked_until: unlocked ? '2099-01-01T00:00:00Z' : null })
+        return json({ authenticated: true, password_set: true, portfolio_lock_set: true, portfolio_unlocked: unlocked && todayStatus() !== 423, unlocked_until: '2099-01-01T00:00:00Z' })
       case '/api/trendcalm':
         if (trendStatus !== 200) return json({ detail: 'No run of Trend 20 is stored yet.' }, trendStatus)
         return json(url.searchParams.get('rule') === 'midcap20' ? midcapPage() : page())

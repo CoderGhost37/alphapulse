@@ -296,7 +296,7 @@ describe('an unlocked portfolio', () => {
   })
 
   it('counts as locked once its deadline has passed, whatever the api last said', async () => {
-    const api = stubApi({ ...UNLOCKED, unlocked_until: '2026-11-24T21:30:00+05:30' })
+    const api = stubApi({ ...UNLOCKED, unlocked_until: '2026-11-23T21:30:00+05:30' })
     renderApp('/alerts', { readAuth: true })
     expect(await screen.findByRole('region', { name: 'Portfolio locked' })).toBeInTheDocument()
     expect(api.asked).toEqual([])
